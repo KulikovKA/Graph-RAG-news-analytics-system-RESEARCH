@@ -7,7 +7,7 @@ import numpy as np
 
 from cgraph.entity_linking import E5Encoder
 from cgraph.query_analysis import QueryAnalysis
-from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as NAMESPACE, Seed, validate_seed
+from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACES, Seed, validate_seed
 from cgraph.semantic_concepts import cosine_matrix
 from cgraph.shared_concepts_v2 import DIMENSION, Entity, unit
 
@@ -71,7 +71,10 @@ def merge_mentions(rankings: list[list[tuple[int, float]]]) -> list[tuple[int, i
 
 class EntityLinkerV2:
     def __init__(self, entities: Iterable[Entity], model: dict,
-                 context_inputs: Callable[[QueryAnalysis], list[str]], *, encoder=None):
+                 context_inputs: Callable[[QueryAnalysis], list[str]], *, encoder=None, namespace=NAMESPACE):
+        if namespace not in SHARED_CONCEPTS_V2_NAMESPACES:
+            raise ValueError("Unsupported Shared Concepts V2 namespace")
+        self.namespace = namespace
         self.entities = tuple(sorted(entities, key=lambda e: e.entity_id))
         if not self.entities or len({e.entity_id for e in self.entities}) != len(self.entities):
             raise ValueError("Expected unique Shared Concepts V2 entity IDs")
@@ -104,10 +107,10 @@ class EntityLinkerV2:
 
     def _seed(self, query: QueryAnalysis, mention: int, row: int, score: float) -> Seed:
         entity = self.entities[row]
-        seed: Seed = dict(node_key=f"{NAMESPACE}:{entity.entity_id}", entity_id=entity.entity_id,
+        seed: Seed = dict(node_key=f"{self.namespace}:{entity.entity_id}", entity_id=entity.entity_id,
                           document_id=entity.document_id, mention_id=query["mentions"][mention]["mention_id"],
                           score=score, match_method="vector")
-        validate_seed(seed, NAMESPACE)
+        validate_seed(seed, self.namespace)
         return seed
 
     def link(self, query: QueryAnalysis, policy: LinkingPolicy, *, timings: dict[str, float] | None = None) -> dict:
@@ -123,7 +126,7 @@ class EntityLinkerV2:
                                    s_context=float(similarities.context[mention, row]))
                               for rank, (row, score) in enumerate(ranking, 1))
         seeds = [self._seed(query, mention, row, score) for row, mention, score in merge_mentions(rankings)]
-        return dict(namespace=NAMESPACE, variant=policy.variant, candidates=candidates, seeds=seeds,
+        return dict(namespace=self.namespace, variant=policy.variant, candidates=candidates, seeds=seeds,
                     abstained=not seeds,
                     unresolved_mentions=[m["mention_id"] for m, ranking in zip(query["mentions"], rankings, strict=True)
                                          if not ranking])

@@ -13,6 +13,7 @@ from test_path_reranking import candidate, retrieval
 BENCHMARK = Path(__file__).resolve().parents[1] / "reports/retrieval/benchmark_3a5_2"
 sys.path.insert(0, str(BENCHMARK))
 import run_corpus130_benchmark as runner
+from compare_corpus30_control import fact_comparison, missing_reason
 
 
 @pytest.fixture(scope="module")
@@ -107,3 +108,26 @@ def test_diagnostic_rows_are_excluded_from_paired_metrics(tmp_path, frozen):
     assert {item["group"] for item in results["summary"]} == {"ALL", "A"}
     with (tmp_path / "per_question.csv").open(encoding="utf-8-sig") as stream:
         assert [r["assessment"] for r in csv.DictReader(stream)] == ["human_reviewed", "diagnostic_draft"]
+
+
+def test_control_fact_grouping_preserves_source_triples():
+    fact = dict(document_id="d1", head_id="a", relation_type="USES", tail_id="b")
+    sources = [fact | dict(triple_id=key, evidence=[dict(document_id="d1", window_id=key, start=0, end=1, text="x")])
+               for key in ("x", "y")]
+    historical = [dict(type="RELEX_REL", properties=fact | dict(source_triple_ids=["x", "y"],
+                                                               source_relations_json=json.dumps(sources)))]
+    control = [dict(type="RELEX_REL", properties=fact | dict(triple_id=source["triple_id"],
+                                                           source_relation_json=json.dumps(source))) for source in sources]
+    result = fact_comparison(historical, control)
+    assert (result["historical_edges"], result["control_edges"], result["shared_source_triples"]) == (1, 2, 2)
+    assert result["multiplicity_changed_signatures"] == 1 and result["source_windows_changed"] == 0
+
+
+def test_loss_reports_the_observed_rerank_exclusion():
+    row = dict(candidate_documents=["target"], candidate_factual_documents=["target"], limits_hit=["max_candidates"],
+               candidate_paths=[dict(path_id="p", edges=[dict(type="RELEX_REL", document_id="target")])],
+               ranking_excluded=[dict(path_id="p", reason="outside_top_k")], linking=dict(seeds=[]))
+    result = missing_reason(row, "target")
+    assert result["ranking_exclusions"] == {"outside_top_k": 1}
+    assert result["stage"].startswith("Допустимый кандидат") and not result["seeded"]
+    assert missing_reason(row, "absent")["stage"].startswith("BFS")

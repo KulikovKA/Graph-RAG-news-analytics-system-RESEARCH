@@ -12,6 +12,7 @@ from cgraph.entity_linking_v2 import (
     NAMESPACE, EntityLinkerV2, LinkingPolicy, Similarities, merge_mentions, rank_mentions,
 )
 from cgraph.shared_concepts_v2 import DIMENSION, Entity, digest
+from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import corpus_graph_v2 as graph
@@ -70,7 +71,8 @@ def test_linear_combination_uses_name_filter_but_no_context_filter():
         LinkingPolicy(.75, float("nan"), 5)
 
 
-def test_runtime_returns_provenanced_seeds_and_uses_two_vectors_per_mention():
+@pytest.mark.parametrize("namespace", (NAMESPACE, CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE))
+def test_runtime_returns_provenanced_seeds_and_uses_two_vectors_per_mention(namespace):
     calls = []
 
     class Encoder:
@@ -82,10 +84,10 @@ def test_runtime_returns_provenanced_seeds_and_uses_two_vectors_per_mention():
         SimpleNamespace(entity_id=key, document_id=doc, vectors=np.stack([vector(1), vector(0, 1)]))
         for key, doc in (("e:z", "d2"), ("e:a", "d1"))
     ]
-    linker = EntityLinkerV2(entities, {}, lambda _: ["Alpha. What about Alpha?"], encoder=Encoder())
+    linker = EntityLinkerV2(entities, {}, lambda _: ["Alpha. What about Alpha?"], encoder=Encoder(), namespace=namespace)
     outcome = linker.link(query("What about Alpha?", "Alpha"), LinkingPolicy(.95, .5, 1))
     assert calls == [["Alpha", "Alpha. What about Alpha?"]]
-    assert outcome["seeds"] == [dict(node_key=NAMESPACE + ":e:a", entity_id="e:a", document_id="d1",
+    assert outcome["seeds"] == [dict(node_key=namespace + ":e:a", entity_id="e:a", document_id="d1",
                                      mention_id="m:11", score=1., match_method="vector")]
     assert outcome["candidates"][0]["s_context"] == 1.
     assert linker.link(query(""), LinkingPolicy(.95, .5, 1))["abstained"]

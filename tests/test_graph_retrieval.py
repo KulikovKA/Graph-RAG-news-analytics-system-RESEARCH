@@ -2,6 +2,7 @@ import pytest
 
 from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration, TraversalLimits
 from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as V2_NS, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE as NS
+from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE
 
 
 def node(identity, doc="d1", concept=False, *, namespace=NS):
@@ -341,9 +342,10 @@ class V2Driver(FakeDriver):
 V2_MARKER = dict(fingerprint="kg-fingerprint", generation="current", catalog_sha256="catalog")
 
 
-def test_v2_only_traverses_facts_and_one_complete_concept_bridge():
-    a, b, c, other = [node(key, doc, namespace=V2_NS) for key, doc in zip("abcz", ("d1", "d2", "d2", "d3"))]
-    x, y = [node(key, concept=True, namespace=V2_NS) for key in ("scv2:x", "scv2:y")]
+@pytest.mark.parametrize("namespace", (V2_NS, CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE))
+def test_v2_only_traverses_facts_and_one_complete_concept_bridge(namespace):
+    a, b, c, other = [node(key, doc, namespace=namespace) for key, doc in zip("abcz", ("d1", "d2", "d2", "d3"))]
+    x, y = [node(key, concept=True, namespace=namespace) for key in ("scv2:x", "scv2:y")]
     fields = dict(generation="current", factual=False, identity=False, fact_inheritance_allowed=False)
     for concept in (x, y):
         concept[0].update(fields)
@@ -353,7 +355,7 @@ def test_v2_only_traverses_facts_and_one_complete_concept_bridge():
     rows.extend((edge(b, c, "RELEX_REL", "fact"), edge(a, other, "SIMILAR_TO", "0-sim"),
                  edge(a, other, "RELEX_MENTIONS", "0-mentions")))
     driver = V2Driver([a, b, c, other, x, y], rows, [[V2_MARKER], [V2_MARKER]])
-    retriever = GraphRetriever(driver, namespace=V2_NS, generation=SharedConceptsGeneration("current", "catalog"))
+    retriever = GraphRetriever(driver, namespace=namespace, generation=SharedConceptsGeneration("current", "catalog"))
     result = retriever.retrieve([seed(a)])
     assert [[e["type"] for e in p["edges"]] for p in result["paths"]] == [
         ["HAS_SHARED_CONCEPT", "HAS_SHARED_CONCEPT"], ["HAS_SHARED_CONCEPT", "HAS_SHARED_CONCEPT", "RELEX_REL"]]

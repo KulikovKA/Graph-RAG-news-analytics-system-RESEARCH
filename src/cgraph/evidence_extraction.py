@@ -12,7 +12,7 @@ import hashlib
 import json
 from typing import Iterable, Mapping
 
-from .retrieval_types import (GraphPath, RetrievalResult, TARGET_NAMESPACE, MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACE,
+from .retrieval_types import (GraphPath, RetrievalResult, TARGET_NAMESPACE, MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACES,
                               SUSPICIOUS_CELL_PAIRS, validate_graph_path)
 
 
@@ -117,7 +117,7 @@ def _fact(edge, documents, document_errors):
               "source_relations": [], "reasons": []}
     reasons = result["reasons"]
     props = edge["properties"]
-    single_source = props.get("namespace") == SHARED_CONCEPTS_V2_NAMESPACE
+    single_source = props.get("namespace") in SHARED_CONCEPTS_V2_NAMESPACES
     source_field = "source_relation_json" if single_source else "source_relations_json"
     try:
         raw = json.loads(props.get(source_field, ""))
@@ -224,7 +224,7 @@ class EvidenceExtractor:
     """Optional Neo4j adapter: one batched MATCH through execute_read, with timeout."""
 
     def __init__(self, driver, *, database=None, namespace=TARGET_NAMESPACE):
-        if namespace not in (TARGET_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACE):
+        if namespace != TARGET_NAMESPACE and namespace not in SHARED_CONCEPTS_V2_NAMESPACES:
             raise ValueError("Unsupported namespace")
         self.driver, self.database, self.namespace = driver, database, namespace
 

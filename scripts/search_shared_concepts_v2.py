@@ -111,7 +111,7 @@ def main(argv=None):
     setup_seconds = perf_counter() - started
     with GraphDatabase.driver(target["uri"], auth=credentials, connection_timeout=10,
                               max_transaction_retry_time=0) as driver:
-        graph = dict(database=target["database"], namespace=NAMESPACE)
+        graph = dict(database=target["database"], namespace=snapshot["namespace"])
         result = search(args.question, policy, QueryAnalyzer(threshold=0.15), linker,
                         GraphRetriever(driver, generation=generation, **graph), EvidenceExtractor(driver, **graph))
     result["graph"] = snapshot

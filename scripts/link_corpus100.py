@@ -10,10 +10,11 @@ from benchmark_contextual_shared_concepts import MODEL as DEFAULT_MODEL
 from build_corpus_graph import sha
 from contextual_shared_concepts import DocumentWindows, fit_window
 from corpus_graph_v2 import OUTPUT as GRAPH_ROOT, stored_inputs
-from shared_concepts_v2_pipeline import RECIPE, RESEARCH_GRAPH_NAMESPACE, REVISION, WINDOW, load_checked
+from shared_concepts_v2_pipeline import RECIPE, REVISION, WINDOW, load_checked
 from cgraph.entity_linking_v2 import NAMESPACE, EntityLinkerV2, LinkingPolicy
 from cgraph.ner_v2.io import validate_span
 from cgraph.query_analysis import QueryAnalyzer
+from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACES
 from cgraph.shared_concepts_v2 import MODEL, digest
 
 
@@ -49,7 +50,8 @@ def load_generation(graph_root: Path, *, include_publication: bool = False):
     recipe = inputs.metadata["recipe"]
     fingerprints = {entity.entity_id: entity.fingerprint for entity in inputs.entities}
     documents = inputs.source["documents"]
-    if (NAMESPACE != RESEARCH_GRAPH_NAMESPACE or inputs.metadata["research_graph"] != NAMESPACE
+    namespace = inputs.metadata["research_graph"]
+    if (namespace not in SHARED_CONCEPTS_V2_NAMESPACES
             or catalog["generation"] != current["generation"] or catalog["status"] != "complete"
             or verification["status"] != "PASS" or fingerprints != catalog["fingerprints"]
             or len(fingerprints) != len(inputs.entities)
@@ -64,7 +66,9 @@ def load_generation(graph_root: Path, *, include_publication: bool = False):
         raise ValueError("Corpus100 vectors do not match the supported E5/S1 recipe")
     if load_checked(current_path) != current:
         raise ValueError("Corpus100 CURRENT changed during loading, retry with the new generation")
-    snapshot = dict(namespace=NAMESPACE, generation=current["generation"], request=request,
+    if namespace == CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE and (len(documents), len(inputs.entities)) != (30, 811):
+        raise ValueError("Control generation requires 30 documents and 811 entities")
+    snapshot = dict(namespace=namespace, generation=current["generation"], request=request,
                     payload_sha256=current["payload_sha256"], recipe_sha256=recipe_hash,
                     entity_index_sha256=digest(fingerprints), entity_count=len(inputs.entities),
                     document_count=len(documents))
@@ -86,7 +90,7 @@ def build_linker(inputs, model_path: Path):
     raw_tokenizer = Tokenizer.from_file(str(tokenizer))
     raw_tokenizer.no_padding()
     raw_tokenizer.no_truncation()
-    return EntityLinkerV2(inputs.entities, model, QueryContexts(raw_tokenizer))
+    return EntityLinkerV2(inputs.entities, model, QueryContexts(raw_tokenizer), namespace=inputs.metadata["research_graph"])
 
 
 def main():

@@ -6,7 +6,7 @@ from itertools import islice
 from typing import Iterable
 import math
 
-from .retrieval_types import (MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACE, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE,
+from .retrieval_types import (MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACES, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE,
                               GraphEdge, GraphPath, RetrievalResult, Seed, graph_path_id,
                               validate_graph_path, validate_seed)
 
@@ -93,9 +93,9 @@ class GraphRetriever:
 
     def __init__(self, driver, *, database=None, namespace=TARGET_NAMESPACE,
                  generation: SharedConceptsGeneration | None = None):
-        if namespace not in (TARGET_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACE):
+        if namespace != TARGET_NAMESPACE and namespace not in SHARED_CONCEPTS_V2_NAMESPACES:
             raise ValueError("Unsupported namespace")
-        if (namespace == SHARED_CONCEPTS_V2_NAMESPACE) != (generation is not None):
+        if (namespace in SHARED_CONCEPTS_V2_NAMESPACES) != (generation is not None):
             raise ValueError("Shared Concepts V2 namespace and generation must be supplied together")
         self.driver, self.database, self.namespace = driver, database, namespace
         self.generation = generation

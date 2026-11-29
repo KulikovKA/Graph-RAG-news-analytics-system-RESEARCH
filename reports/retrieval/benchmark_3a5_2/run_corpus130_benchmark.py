@@ -1,4 +1,4 @@
-"""Corpus130 Shared Concepts V2 на 30 исходных вопросах Stage 3A.5.2."""
+"""Shared Concepts V2 на 30 исходных вопросах Stage 3A.5.2."""
 from argparse import ArgumentParser
 from dataclasses import asdict
 from importlib.metadata import version
@@ -28,9 +28,11 @@ from cgraph.entity_linking_v2 import LinkingPolicy
 from cgraph.evidence_extraction import EvidenceExtractor
 from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration
 from cgraph.query_analysis import E3Extractor, E3_HASHES, MODEL_ID, QueryAnalyzer
+from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE
 
 
 VARIANT = "Corpus130-C1"
+CONTROL_VARIANT = "Corpus30-C1"
 POLICY = LinkingPolicy(threshold_name=0.85, alpha=0.50, top_k=10)
 BASELINE = historical.HERE / "integrated_runs/20261122T191609-112996Z"
 BASELINE_HASHES = {
@@ -87,11 +89,11 @@ def verify_source_documents(originals, current, label):
 
 
 @unit_of_work(timeout=LIMITS.timeout_seconds)
-def read_graph_sources(tx, document_ids):
+def read_graph_sources(tx, document_ids, namespace=NAMESPACE):
     rows = tx.run("""
         MATCH (d:RELEXDocument {namespace: $namespace}) WHERE d.document_id IN $ids
         RETURN d.document_id AS id, d {.text, .revision_id, .text_sha256, .title, .source_url, .doi} AS source
-    """, namespace=NAMESPACE, ids=list(document_ids))
+    """, namespace=namespace, ids=list(document_ids))
     sources = {}
     for row in rows:
         require(row["id"] not in sources, f"Повтор документа Neo4j: {row['id']}")
@@ -99,7 +101,7 @@ def read_graph_sources(tx, document_ids):
     nodes = {r["key"]: {"document_id": r["document_id"]} for r in tx.run("""
         MATCH (n {namespace: $namespace}) WHERE n:RELEXEntity OR n:RELEXConcept
         RETURN n.key AS key, n.document_id AS document_id
-    """, namespace=NAMESPACE)}
+    """, namespace=namespace)}
     return sources, nodes
 
 
@@ -115,7 +117,7 @@ def historical_timings(seconds):
                 rerank=stage(seconds["path_reranking"] + seconds["document_ranking"]))
 
 
-def evaluate(question, gold, nodes, search, expected_fingerprint):
+def evaluate(question, gold, nodes, search, expected_fingerprint, *, variant=VARIANT):
     started = perf_counter()
     result = search(question.text)
     retrieval, linking = result["retrieval"], result["linking"]
@@ -123,7 +125,7 @@ def evaluate(question, gold, nodes, search, expected_fingerprint):
     timings = historical_timings(result["seconds"])
     trace = dict(seeds=result["seeds"], seeds_before_cap=len(linking["seeds"]),
                  candidates=linking["candidates"], unresolved_mentions=linking["unresolved_mentions"])
-    row = evaluate_metrics(question, VARIANT, retrieval, result["evidence"], result["ranking"], gold, nodes,
+    row = evaluate_metrics(question, variant, retrieval, result["evidence"], result["ranking"], gold, nodes,
                            timings, trace, include_evidence_text=True)
     row.update(wall_seconds=perf_counter() - started, stage_seconds=result["seconds"],
                assessment="diagnostic_draft" if question.group == "D" else "human_reviewed",
@@ -135,26 +137,26 @@ def evaluate(question, gold, nodes, search, expected_fingerprint):
     return row
 
 
-def run_questions(directory, fingerprint, questions, saved, operation, *, progress=True):
-    with tqdm(total=len(questions), initial=len(saved), unit="вопрос", desc=VARIANT, disable=not progress) as bar:
+def run_questions(directory, fingerprint, questions, saved, operation, *, progress=True, variant=VARIANT):
+    with tqdm(total=len(questions), initial=len(saved), unit="вопрос", desc=variant, disable=not progress) as bar:
         for question in questions:
             if question.key in saved:
                 continue
             bar.set_postfix_str(question.question_id)
             row = operation(question)
-            key = historical.digest([fingerprint, question.key, VARIANT])
-            write_json(historical.checkpoint_path(directory, question, VARIANT),
+            key = historical.digest([fingerprint, question.key, variant])
+            write_json(historical.checkpoint_path(directory, question, variant),
                        dict(key=key, record=row, sha256=historical.digest(row)))
             saved[question.key] = row
             bar.update()
 
 
-def restore(directory, fingerprint, questions):
+def restore(directory, fingerprint, questions, *, variant=VARIANT):
     saved = {}
     for q in questions:
-        path = historical.checkpoint_path(directory, q, VARIANT)
-        row = historical.read_record(path, historical.digest([fingerprint, q.key, VARIANT]))
-        if row and (row["question"], row["key"], row["variant"], row["status"]) == (q.text, q.key, VARIANT, "COMPLETE"):
+        path = historical.checkpoint_path(directory, q, variant)
+        row = historical.read_record(path, historical.digest([fingerprint, q.key, variant]))
+        if row and (row["question"], row["key"], row["variant"], row["status"]) == (q.text, q.key, variant, "COMPLETE"):
             saved[q.key] = row
         elif path.is_file():
             tqdm.write(f"{q.key} | checkpoint будет пересчитан")
@@ -171,7 +173,7 @@ def summary(rows):
     return result
 
 
-def publish_reports(directory, config, manifest, questions, saved, baseline):
+def publish_reports(directory, config, manifest, questions, saved, baseline, *, variant=VARIANT):
     summaries, comparisons = [], {}
     rows = [saved[q.key] for q in questions if q.key in saved]
     for group in ("ALL", "A", "B", "C"):
@@ -179,8 +181,8 @@ def publish_reports(directory, config, manifest, questions, saved, baseline):
         paired = [key for key in keys if key in saved]
         if not keys:
             continue
-        for variant, source in (("Historical-C", baseline), (VARIANT, saved)):
-            summaries.append(dict(group=group, variant=variant, completed=len(paired), expected=len(keys),
+        for profile, source in (("Historical-C", baseline), (variant, saved)):
+            summaries.append(dict(group=group, variant=profile, completed=len(paired), expected=len(keys),
                                   **summary([source[key] for key in paired])))
         if paired:
             before, after = (summary([source[key] for key in paired]) for source in (baseline, saved))
@@ -193,19 +195,22 @@ def publish_reports(directory, config, manifest, questions, saved, baseline):
                    diagnostic_questions=[dict(key=row["key"], assessment=row["assessment"], metrics=row["metrics"])
                                          for row in diagnostic], SemanticEvidenceCoverage="NOT_EVALUATED")
     graph = config["identity"]["graph"]
+    corpus = variant.removesuffix("-C1")
+    comparison_note = ("Тем же документам соответствуют новый слой концептов и другой формат фактологических рёбер."
+                       if variant == CONTROL_VARIANT else "Дельты отражают совместное изменение корпуса, графа и линковки.")
     fields = {**MAIN_FIELDS, "candidate_recall_micro": "Candidate Recall", "mean_unique_documents": "All Docs"}
-    report = ["# Corpus130 — Shared Concepts V2", "",
+    report = [f"# {corpus} — Shared Concepts V2", "",
               f"**{manifest['status']}** · {len(rows)}/{len(questions)} вопросов", "",
               f"Профиль C1, Name 0.85, alpha 0.50, Top-K 10. Поколение `{graph['generation']}`.", "",
               f"Сравнение A–C использует одинаковые вопросы и Gold. Исторический граф содержит "
               f"{config['identity']['baseline']['document_count']} документов, текущий — {graph['document_count']}. "
-              "Дельты отражают совместное изменение корпуса, графа и линковки. Документы вне Gold могут быть релевантны.", "",
+              f"{comparison_note} Документы вне Gold могут быть релевантны.", "",
               "## Метрики A–C", "",
               *format_table(("Группа", "Профиль", "Пар", *fields.values()),
                             ((s["group"], s["variant"], f"{s['completed']}/{s['expected']}",
                               *(f"{s[k]:.3f}" if k in s else "—" for k in fields)) for s in summaries)), "",
               "Исторический latency включает наблюдавшиеся холодные загрузки и использует кэш стадий. "
-              "Corpus130 измеряет загрузку в отдельной секции. Задержки двух запусков зависят от среды.", "",
+              f"{corpus} измеряет загрузку в отдельной секции. Задержки двух запусков зависят от среды.", "",
               "## Холодная загрузка по попыткам, с", "",
               *format_table(("Попытка", "Артефакты и векторы", "GLiNER", "E5"),
                             ((i, *(f"{a['cold_seconds'][k]:.3f}" if k in a['cold_seconds'] else "—"
@@ -248,6 +253,8 @@ def run(directory, args):
 
     clock = perf_counter()
     inputs, graph = load_generation(args.graph_root, include_publication=True)
+    namespace = graph["namespace"]
+    variant = CONTROL_VARIANT if namespace == CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE else VARIANT
     verify_source_documents(originals, inputs.source["documents"], "Файловое поколение")
     linker = build_linker(inputs, args.e5_model)
     recipe = inputs.metadata["recipe"]
@@ -260,14 +267,15 @@ def run(directory, args):
         clock = perf_counter()
         database = target["database"]
         generation = SharedConceptsGeneration(graph["generation"], graph["catalog_sha256"])
-        retriever = GraphRetriever(driver, database=database, namespace=NAMESPACE, generation=generation)
-        extractor = EvidenceExtractor(driver, database=database, namespace=NAMESPACE)
+        retriever = GraphRetriever(driver, database=database, namespace=namespace, generation=generation)
+        extractor = EvidenceExtractor(driver, database=database, namespace=namespace)
         fingerprint = retriever.retrieve([], LIMITS)["graph_fingerprint"]
         with driver.session(database=database) as session:
-            live, nodes = session.execute_read(read_graph_sources, list(originals))
+            live, nodes = session.execute_read(read_graph_sources, list(originals), namespace)
         verify_source_documents(originals, live, "Neo4j")
-        require(all(nodes.get(f"{NAMESPACE}:{entity.entity_id}", {}).get("document_id") == entity.document_id
-                    for entity in linker.entities), "Neo4j и векторы расходятся по сущности или её документу")
+        require({key: node["document_id"] for key, node in nodes.items() if node["document_id"] is not None}
+                == {f"{namespace}:{entity.entity_id}": entity.document_id for entity in linker.entities},
+                "Neo4j и векторы расходятся по сущности или её документу")
         attempt["preflight_seconds"] = perf_counter() - clock
         graph["graph_fingerprint"] = fingerprint
         tracked_code = [Path(__file__), historical.HERE / "integrated_benchmark_reporting.py",
@@ -285,7 +293,7 @@ def run(directory, args):
                         python=sys.version.split()[0], versions={pkg: version(pkg) for pkg in (
                             "torch", "gliner2", "tokenizers", "transformers", "numpy", "neo4j")},
                         code_sha256={p.relative_to(ROOT).as_posix(): sha(p) for p in tracked_code})
-        config = dict(benchmark=VARIANT, schema_version=1, identity=identity, question_ids=[q.question_id for q in questions],
+        config = dict(benchmark=variant, schema_version=1, identity=identity, question_ids=[q.question_id for q in questions],
                       linking=asdict(POLICY), traversal=dict(limits=asdict(LIMITS), seed_fair=False),
                       reranker=dict(policy="C", top_k=RERANK_TOP_K), gliner_threshold=0.15)
         run_fingerprint = historical.digest(config)
@@ -298,7 +306,7 @@ def run(directory, args):
             started_at_utc=attempt["started_at_utc"], fingerprint=run_fingerprint, expected_questions=len(questions),
             attempts=[])
         require(manifest["fingerprint"] == run_fingerprint, "Manifest принадлежит другому запуску")
-        saved = restore(directory, run_fingerprint, questions)
+        saved = restore(directory, run_fingerprint, questions, variant=variant)
         attempt.update(restored_questions=len(saved), git_commit=subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
         if manifest["attempts"] and manifest["attempts"][-1]["status"] == "RUNNING":
@@ -325,9 +333,10 @@ def run(directory, args):
 
                 def operation(question):
                     attempt["last_question"] = question.key
-                    return evaluate(question, references[question.key], nodes, search, fingerprint)
+                    return evaluate(question, references[question.key], nodes, search, fingerprint, variant=variant)
 
-                run_questions(directory, run_fingerprint, questions, saved, operation, progress=not args.no_progress)
+                run_questions(directory, run_fingerprint, questions, saved, operation,
+                              progress=not args.no_progress, variant=variant)
             attempt["status"] = "COMPLETE"
         except KeyboardInterrupt:
             code, attempt["status"] = 130, "INTERRUPTED"
@@ -340,7 +349,7 @@ def run(directory, args):
             manifest.update(status="COMPLETE" if len(saved) == len(questions) else "PARTIAL",
                             completed_questions=len(saved), finished_at_utc=attempt["finished_at_utc"])
             write_json(manifest_path, manifest)
-            publish_reports(directory, config, manifest, questions, saved, baseline)
+            publish_reports(directory, config, manifest, questions, saved, baseline, variant=variant)
         print(f"{manifest['status']} | {len(saved)}/{len(questions)} | {directory}")
         return code
 
@@ -363,7 +372,7 @@ def main(argv=None):
     try:
         if args.resume:
             require((directory / "config.json").is_file(), "Для resume нужен существующий config.json")
-            require(historical.read_json(directory / "config.json").get("benchmark") == VARIANT,
+            require(historical.read_json(directory / "config.json").get("benchmark") in (VARIANT, CONTROL_VARIANT),
                     "Этот каталог принадлежит другому benchmark")
         else:
             directory.mkdir(parents=True, exist_ok=False)

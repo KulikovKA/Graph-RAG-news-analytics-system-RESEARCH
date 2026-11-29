@@ -24,6 +24,8 @@ from typing import Literal, TypeAlias, TypedDict
 
 TARGET_NAMESPACE = "relex_sem_e5_small_name_t095_ner_t046_er2f3_concept_v2_sem_name_t0830"
 SHARED_CONCEPTS_V2_NAMESPACE = "relex_corpus100_shared_concepts_v2"
+CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE = "relex_corpus30_shared_concepts_v2_control"
+SHARED_CONCEPTS_V2_NAMESPACES = frozenset({SHARED_CONCEPTS_V2_NAMESPACE, CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE})
 MAX_PHYSICAL_HOPS = 5
 MAX_SEMANTIC_HOPS = 1
 MAX_CONCEPT_BRIDGES = 1
@@ -120,7 +122,7 @@ def validate_graph_path(path: GraphPath, namespace: str) -> None:
             raise ValueError("Disconnected edge or incorrect traversal direction")
         if edge["type"] not in ("RELEX_REL", "SIMILAR_TO", "HAS_SHARED_CONCEPT"):
             raise ValueError("Unsupported path edge type")
-        if edge["type"] == "SIMILAR_TO" and namespace == SHARED_CONCEPTS_V2_NAMESPACE:
+        if edge["type"] == "SIMILAR_TO" and namespace in SHARED_CONCEPTS_V2_NAMESPACES:
             raise ValueError("SIMILAR_TO is outside Shared Concepts V2 traversal")
         if edge["type"] == "RELEX_REL":
             if not edge["relation_type"] or not edge["document_id"]:

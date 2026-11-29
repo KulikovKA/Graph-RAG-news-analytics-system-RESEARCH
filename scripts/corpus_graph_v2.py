@@ -107,16 +107,16 @@ def concept_projection(inputs, catalog, memberships):
     return dict(concepts=concepts, memberships=rows)
 
 
-def assemble(inputs, catalog, memberships, catalog_sha256, *, parent=None, frozen=False):
+def assemble(inputs, catalog, memberships, catalog_sha256, *, parent=None, frozen=False, namespace=NAMESPACE):
     source = inputs.source
     if parent:
         anchor = parent["anchor"]
         fingerprint = parent["fingerprint"]
     else:
-        anchor = NAMESPACE + ":" + min(source["documents"])
-        fingerprint = digest([NAMESPACE, catalog["identity"]["config_hash"], inputs.metadata])
+        anchor = namespace + ":" + min(source["documents"])
+        fingerprint = digest([namespace, catalog["identity"]["config_hash"], inputs.metadata])
     projected = concept_projection(inputs, catalog, memberships)
-    nodes, edges = graph.build_payload(NAMESPACE, fingerprint, source["documents"],
+    nodes, edges = graph.build_payload(namespace, fingerprint, source["documents"],
                                        source["resolution"], (), projected)
     nodes[anchor]["properties"].update(scv2_generation=catalog["generation"], scv2_catalog_sha256=catalog_sha256)
     expected = publication.count_payload(nodes, edges)
