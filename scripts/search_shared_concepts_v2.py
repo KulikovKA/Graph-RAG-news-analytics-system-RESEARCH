@@ -34,31 +34,45 @@ def describe_evidence(bundle):
             if window["status"] == "valid"]
 
 
-def search_stages(question, policy, analyzer, linker, retriever, extractor):
-    timings = {"document_ranking": 0.0, "e5_encoding": 0.0}
+def analyze_question(question, analyzer):
     started = perf_counter()
-    analysis = analyzer.analyze(question)
-    timings["query_analysis"] = perf_counter() - started
+    return analyzer.analyze(question), perf_counter() - started
 
+
+def prepare_search(analysis, analysis_seconds, policy, linker):
+    timings = {"document_ranking": 0.0, "e5_encoding": 0.0}
+    timings["query_analysis"] = analysis_seconds
     started = perf_counter()
     linking = linker.link(analysis, policy, timings=timings)
     seeds = linking["seeds"][:LIMITS.max_seeds]
     timings["entity_linking"] = perf_counter() - started
+    return dict(analysis=analysis, linking=linking, seeds=seeds, seconds=timings)
 
-    started = perf_counter()
-    retrieval = retriever.retrieve(seeds, LIMITS, seed_fair=False)
-    timings["graph_retrieval"] = perf_counter() - started
 
-    started = perf_counter()
-    evidence = extractor.extract(retrieval)
-    timings["evidence_extraction"] = perf_counter() - started
+def search_prepared(prepared, retriever, extractor, *, limits=LIMITS, mode="A", measure=False, observed=None):
+    timings = {} if observed is None else observed
+    timings.update(prepared["seconds"])
+    seeds = prepared["seeds"]
 
-    started = perf_counter()
-    ranking = rerank_paths(question, retrieval, evidence, seeds, policy="C", top_k=RERANK_TOP_K, timings=timings)
-    timings["path_reranking"] = perf_counter() - started - timings["document_ranking"]
+    def timed(stage, action):
+        started = perf_counter()
+        try:
+            return action()
+        finally:
+            timings[stage] = perf_counter() - started
 
-    return dict(analysis=analysis, linking=linking, seeds=seeds, retrieval=retrieval,
-                evidence=evidence, ranking=ranking, seconds=timings)
+    options = {"mode": mode, "measure": measure} if mode != "A" or measure else {}
+    retrieval = timed("graph_retrieval", lambda: retriever.retrieve(seeds, limits, seed_fair=False, **options))
+    evidence = timed("evidence_extraction", lambda: extractor.extract(retrieval))
+    ranking = timed("path_reranking", lambda: rerank_paths(
+        prepared["analysis"]["text"], retrieval, evidence, seeds, policy="C", top_k=RERANK_TOP_K, timings=timings))
+    timings["path_reranking"] -= timings["document_ranking"]
+    return {**prepared, "retrieval": retrieval, "evidence": evidence, "ranking": ranking, "seconds": timings}
+
+
+def search_stages(question, policy, analyzer, linker, retriever, extractor):
+    analysis, seconds = analyze_question(question, analyzer)
+    return search_prepared(prepare_search(analysis, seconds, policy, linker), retriever, extractor)
 
 
 def search(question, policy, analyzer, linker, retriever, extractor):

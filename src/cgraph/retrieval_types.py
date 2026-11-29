@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Literal, TypeAlias, TypedDict
+from typing import Literal, NotRequired, TypeAlias, TypedDict
 
 
 TARGET_NAMESPACE = "relex_sem_e5_small_name_t095_ner_t046_er2f3_concept_v2_sem_name_t0830"
@@ -69,6 +69,11 @@ class RetrievalDiagnostics(TypedDict):
     nodes_examined: int
     relationships_examined: int
     limits_hit: list[str]
+    states_examined: NotRequired[int]
+    states_expanded: NotRequired[int]
+    filtered_navigation_candidates: NotRequired[int]
+    reached_documents: NotRequired[list[str]]
+    budgets_reached: NotRequired[list[str]]
 
 
 class RetrievalResult(TypedDict):

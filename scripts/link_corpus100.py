@@ -81,7 +81,7 @@ def load_generation(graph_root: Path, *, include_publication: bool = False):
     return inputs, snapshot
 
 
-def build_linker(inputs, model_path: Path):
+def build_linker(inputs, model_path: Path, *, encoder=None):
     tokenizer = model_path / "tokenizer.json"
     model = dict(root=str(model_path), tokenizer=str(tokenizer), files=[
         dict(path=str(model_path / name), sha256=digest)
@@ -90,7 +90,10 @@ def build_linker(inputs, model_path: Path):
     raw_tokenizer = Tokenizer.from_file(str(tokenizer))
     raw_tokenizer.no_padding()
     raw_tokenizer.no_truncation()
-    return EntityLinkerV2(inputs.entities, model, QueryContexts(raw_tokenizer), namespace=inputs.metadata["research_graph"])
+    if encoder is not None and encoder.description != model:
+        raise ValueError("Cannot share an encoder across different pinned E5 files")
+    return EntityLinkerV2(inputs.entities, model, QueryContexts(raw_tokenizer), encoder=encoder,
+                          namespace=inputs.metadata["research_graph"])
 
 
 def main():

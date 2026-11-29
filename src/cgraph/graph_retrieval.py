@@ -1,14 +1,25 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
-from typing import Iterable
+from typing import Iterable, Literal
 import math
 
 from .retrieval_types import (MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACES, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE,
                               GraphEdge, GraphPath, RetrievalResult, Seed, graph_path_id,
                               validate_graph_path, validate_seed)
+
+CandidateMode = Literal["A", "B", "C"]
+
+
+@dataclass
+class TraversalMeasurements:
+    states_examined: int = 0
+    states_expanded: int = 0
+    filtered_navigation_candidates: int = 0
+    reached_documents: set[str] = field(default_factory=set)
+    budgets_reached: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -103,7 +114,9 @@ class GraphRetriever:
             "RELEX_REL", "HAS_SHARED_CONCEPT", "SIMILAR_TO"}
 
     def retrieve(self, seeds: Iterable[Seed], limits: TraversalLimits | dict | None = None,
-                 *, seed_fair: bool = False) -> RetrievalResult:
+                 *, seed_fair: bool = False, mode: CandidateMode = "A", measure: bool = False) -> RetrievalResult:
+        if mode not in ("A", "B", "C"):
+            raise ValueError("Unknown BFS candidate mode")
         if limits is None:
             limits = TraversalLimits()
         elif isinstance(limits, dict):
@@ -125,7 +138,7 @@ class GraphRetriever:
 
         @unit_of_work(timeout=limits.timeout_seconds)
         def read(tx):
-            return self._retrieve(tx, seeds, limits, seed_fair=seed_fair)
+            return self._retrieve(tx, seeds, limits, seed_fair=seed_fair, mode=mode, measure=measure)
 
         with self.driver.session(**options) as session:
             return session.execute_read(read)
@@ -143,11 +156,16 @@ class GraphRetriever:
         return fingerprint
 
     def _retrieve(self, tx, seeds: list[Seed], limits: TraversalLimits, *,
-                  seed_fair: bool = False) -> RetrievalResult:
+                  seed_fair: bool = False, mode: CandidateMode = "A", measure: bool = False) -> RetrievalResult:
         ns = self.namespace
         fingerprint = self._fingerprint(tx)
         diagnostics = {"nodes_examined": 0, "relationships_examined": 0, "limits_hit": []}
         hits: set[str] = set()
+        measurements = TraversalMeasurements() if measure else None
+        if measurements is not None:
+            measurements.reached_documents.update(seed["document_id"] for seed in seeds)
+            if len(seeds) >= limits.max_seeds:
+                measurements.budgets_reached.add("max_seeds")
         queue = deque()
         node_query = _V2_NODE_QUERY if self.generation else _NODE_QUERY
         for seed in seeds:
@@ -164,10 +182,11 @@ class GraphRetriever:
         if seed_fair:
             # FIFO ?????? ??????? seed, ???? ???? ?? ???. ?????????? ????????? ??????? ???????? ???????.
             streams = deque(self._paths(tx, deque([state]), limits, fingerprint, diagnostics, hits,
-                                        yield_empty_expansions=True)
+                                        yield_empty_expansions=True, mode=mode, measurements=measurements)
                             for state in sorted(queue, key=lambda state: state[0]))
         else:
-            streams = deque([self._paths(tx, queue, limits, fingerprint, diagnostics, hits)])
+            streams = deque([self._paths(tx, queue, limits, fingerprint, diagnostics, hits,
+                                         mode=mode, measurements=measurements)])
         paths: list[GraphPath] = []
         while streams:
             stream = streams.popleft()
@@ -186,13 +205,24 @@ class GraphRetriever:
         if self.generation and self._fingerprint(tx) != fingerprint:
             raise ValueError("Neo4j graph fingerprint changed during traversal")
         diagnostics["limits_hit"] = sorted(hits)
+        if measurements is not None:
+            if len(paths) >= limits.max_candidates:
+                measurements.budgets_reached.add("max_candidates")
+            diagnostics.update(states_examined=measurements.states_examined,
+                               states_expanded=measurements.states_expanded,
+                               filtered_navigation_candidates=measurements.filtered_navigation_candidates,
+                               reached_documents=sorted(measurements.reached_documents),
+                               budgets_reached=sorted(measurements.budgets_reached))
         return {"namespace": ns, "graph_fingerprint": fingerprint, "paths": paths,
                 "truncated": bool(hits), "diagnostics": diagnostics}
 
-    def _paths(self, tx, queue, limits, fingerprint, diagnostics, hits, *, yield_empty_expansions=False):
+    def _paths(self, tx, queue, limits, fingerprint, diagnostics, hits, *, yield_empty_expansions=False,
+               mode: CandidateMode = "A", measurements: TraversalMeasurements | None = None):
         ns = self.namespace
         while queue:
             seed_key, nodes, edges, docs, semantic, memberships = queue.popleft()
+            if measurements is not None:
+                measurements.states_examined += 1
             if len(edges) >= limits.max_hops:
                 hits.add("max_hops")
                 continue
@@ -209,6 +239,12 @@ class GraphRetriever:
             diagnostics["nodes_examined"] += len(rows)
             if len(rows) == cap:
                 hits.add("max_neighbors" if cap == limits.max_neighbors else "max_relationships")
+            if measurements is not None:
+                measurements.states_expanded += 1
+                if len(rows) >= limits.max_neighbors:
+                    measurements.budgets_reached.add("max_neighbors")
+                if diagnostics["relationships_examined"] >= limits.max_relationships:
+                    measurements.budgets_reached.add("max_relationships")
             emitted = False
             for row in rows:
                 head, tail, props = row["head"], row["tail"], row["properties"]
@@ -277,9 +313,20 @@ class GraphRetriever:
                 validate_graph_path(path, ns)
                 queue.append((seed_key, new_nodes, new_edges, new_docs,
                               semantic + (kind == "SIMILAR_TO"), count))
-                if count != 1:
-                    emitted = True
-                    yield path
+                if measurements is not None:
+                    measurements.reached_documents.update(new_docs)
+                    if len(new_edges) == limits.max_hops:
+                        measurements.budgets_reached.add("max_hops")
+                if count == 1:
+                    continue
+                # Фильтр применяется после постановки в очередь и влияет только на выдачу.
+                if (mode == "C" and kind != "RELEX_REL" or
+                        mode == "B" and not any(e["type"] == "RELEX_REL" for e in new_edges)):
+                    if measurements is not None:
+                        measurements.filtered_navigation_candidates += 1
+                    continue
+                emitted = True
+                yield path
             if yield_empty_expansions and not emitted:
                 yield None
 

@@ -105,6 +105,22 @@ def read_graph_sources(tx, document_ids, namespace=NAMESPACE):
     return sources, nodes
 
 
+def verify_graph(driver, graph, originals, entities):
+    target, namespace = graph["target"], graph["namespace"]
+    database = target["database"]
+    generation = SharedConceptsGeneration(graph["generation"], graph["catalog_sha256"])
+    retriever = GraphRetriever(driver, database=database, namespace=namespace, generation=generation)
+    extractor = EvidenceExtractor(driver, database=database, namespace=namespace)
+    fingerprint = retriever.retrieve([], LIMITS)["graph_fingerprint"]
+    with driver.session(database=database) as session:
+        live, nodes = session.execute_read(read_graph_sources, list(originals), namespace)
+    verify_source_documents(originals, live, "Neo4j")
+    require({key: node["document_id"] for key, node in nodes.items() if node["document_id"] is not None}
+            == {f"{namespace}:{entity.entity_id}": entity.document_id for entity in entities},
+            "Neo4j и векторы расходятся по сущности или её документу")
+    return retriever, extractor, fingerprint, nodes
+
+
 def historical_timings(seconds):
     def stage(value, **extra):
         return dict(seconds=value, origin="computed", **extra)
@@ -265,17 +281,7 @@ def run(directory, args):
     with GraphDatabase.driver(target["uri"], auth=credentials, connection_timeout=10,
                               max_transaction_retry_time=0) as driver:
         clock = perf_counter()
-        database = target["database"]
-        generation = SharedConceptsGeneration(graph["generation"], graph["catalog_sha256"])
-        retriever = GraphRetriever(driver, database=database, namespace=namespace, generation=generation)
-        extractor = EvidenceExtractor(driver, database=database, namespace=namespace)
-        fingerprint = retriever.retrieve([], LIMITS)["graph_fingerprint"]
-        with driver.session(database=database) as session:
-            live, nodes = session.execute_read(read_graph_sources, list(originals), namespace)
-        verify_source_documents(originals, live, "Neo4j")
-        require({key: node["document_id"] for key, node in nodes.items() if node["document_id"] is not None}
-                == {f"{namespace}:{entity.entity_id}": entity.document_id for entity in linker.entities},
-                "Neo4j и векторы расходятся по сущности или её документу")
+        retriever, extractor, fingerprint, nodes = verify_graph(driver, graph, originals, linker.entities)
         attempt["preflight_seconds"] = perf_counter() - clock
         graph["graph_fingerprint"] = fingerprint
         tracked_code = [Path(__file__), historical.HERE / "integrated_benchmark_reporting.py",
