@@ -65,7 +65,8 @@ def write_json(path, value):
     atomic_text(path, encode_json(value) + "\n")
 
 
-def evaluate_metrics(question, variant, retrieval, bundles, ranking, gold, nodes, timings, linking_trace):
+def evaluate_metrics(question, variant, retrieval, bundles, ranking, gold, nodes, timings, linking_trace,
+                     *, include_evidence_text=False):
     from run_block_c import compact_paths
     from run_document_aware import measure, path_output
 
@@ -76,10 +77,11 @@ def evaluate_metrics(question, variant, retrieval, bundles, ranking, gold, nodes
         item["transitions"] = path["transitions"]
         item["node_keys"] = path["node_keys"]
         item["edge_keys"] = [edge["key"] for edge in path["edges"]]
-        for source in item["facts"]:
-            for window in source["windows"]:
-                # Полный текст и свойства сохранены в артефакте стадии rerank.
-                del window["text"]
+        if not include_evidence_text:
+            for source in item["facts"]:
+                for window in source["windows"]:
+                    # Полный текст и свойства сохранены в артефакте стадии rerank.
+                    del window["text"]
     metrics = measure(top, gold)
     required = set(gold["document_contributions"])
     all_docs = {doc for path in paths.values() for doc in path["document_ids"]}
@@ -295,20 +297,30 @@ def write_reports(directory, config, manifest, questions, saved):
                 unique.setdefault((name, stage["key"]), stage["seconds"])
     pipeline_cost = {name: sum(value for (stage, _), value in unique.items() if stage == name)
                      for name in STAGE_NAMES}
-    write_json(directory / "results.json", {
+    results = {
         "manifest": manifest, "summary": summaries, "paired_effects": effects, "questions": comparisons,
         "SemanticEvidenceCoverage@5": "NOT_EVALUATED",
         "unique_completed_pipeline_stage_seconds": pipeline_cost,
         "observed_attempt_wall_seconds": sum(a["wall_seconds"] for a in manifest["attempts"]),
-    })
+    }
+    write_report_files(directory, results, rows, summaries,
+                       markdown(config, manifest, summaries, effects, comparisons, saved))
+
+
+def write_report_files(directory, results, rows, summaries, report):
+    write_json(directory / "results.json", results)
     atomic_text(directory / "per_question.jsonl", "".join(encode_json(row) + "\n" for row in rows))
     columns = list(dict.fromkeys([
         "group", "variant", "completed", "expected", *MAIN_FIELDS,
         *(k for row in summaries for k in row),
     ]))
+    write_csv(directory / "comparison.csv", summaries, columns)
+    atomic_text(directory / "comparison.md", report)
+
+
+def write_csv(path, rows, columns):
     buffer = StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=columns)
     writer.writeheader()
-    writer.writerows(summaries)
-    atomic_text(directory / "comparison.csv", buffer.getvalue(), encoding="utf-8-sig")
-    atomic_text(directory / "comparison.md", markdown(config, manifest, summaries, effects, comparisons, saved))
+    writer.writerows(rows)
+    atomic_text(path, buffer.getvalue(), encoding="utf-8-sig")

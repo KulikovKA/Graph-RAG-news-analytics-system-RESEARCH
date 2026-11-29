@@ -49,7 +49,7 @@ class E3Extractor:
         self._model = None
         self._schema = None
 
-    def predict(self, text: str, threshold: float) -> list[dict]:
+    def load(self) -> None:
         if self._model is None:
             for name, expected in E3_HASHES.items():
                 digest = hashlib.sha256()
@@ -66,6 +66,9 @@ class E3Extractor:
             model.to("cpu").float().eval()
             self._model = model
             self._schema = model.create_schema().entities(E3_DESCRIPTORS)
+
+    def predict(self, text: str, threshold: float) -> list[dict]:
+        self.load()
         if len(self._model.processor.transform_record(text, self._schema, max_len=None).input_ids) > 512:
             raise ValueError("Question exceeds the E3 prompt token budget")
         import torch

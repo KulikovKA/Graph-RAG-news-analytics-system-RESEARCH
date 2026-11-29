@@ -1,6 +1,7 @@
 """Двухканальный Entity Linking для графа Shared Concepts V2."""
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from time import perf_counter
 
 import numpy as np
 
@@ -81,7 +82,7 @@ class EntityLinkerV2:
         self.encoder = encoder if encoder is not None else E5Encoder(model)
         self.context_inputs = context_inputs
 
-    def similarities(self, query: QueryAnalysis) -> Similarities:
+    def similarities(self, query: QueryAnalysis, *, timings: dict[str, float] | None = None) -> Similarities:
         names = [mention["surface_text"] for mention in query["mentions"]]
         if not names:
             empty = np.empty((0, len(self.entities)), dtype=np.float64)
@@ -90,7 +91,10 @@ class EntityLinkerV2:
         if len(contexts) != len(names):
             raise ValueError("Expected one context input per mention")
         texts = list(dict.fromkeys(names + contexts))
+        started = perf_counter() if timings is not None else 0.0
         vectors = np.asarray(self.encoder.encode(texts), dtype=self.vectors.dtype)
+        if timings is not None:
+            timings["e5_encoding"] = perf_counter() - started
         if vectors.shape != (len(texts), DIMENSION):
             raise ValueError("Invalid query vector layout")
         unit(vectors)
@@ -106,8 +110,11 @@ class EntityLinkerV2:
         validate_seed(seed, NAMESPACE)
         return seed
 
-    def link(self, query: QueryAnalysis, policy: LinkingPolicy) -> dict:
-        similarities = self.similarities(query)
+    def link(self, query: QueryAnalysis, policy: LinkingPolicy, *, timings: dict[str, float] | None = None) -> dict:
+        started = perf_counter() if timings is not None else 0.0
+        similarities = self.similarities(query, timings=timings)
+        if timings is not None:
+            timings["e5_and_cosine"] = perf_counter() - started if query["mentions"] else 0.0
         rankings = rank_mentions(similarities, policy)
         candidates = []
         for mention, ranking in enumerate(rankings):

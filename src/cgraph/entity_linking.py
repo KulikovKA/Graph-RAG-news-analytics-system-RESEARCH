@@ -135,11 +135,14 @@ class E5Encoder:
                                          use_safetensors=True, dtype=torch.float32).cpu().eval()
         self._tokenizer, self._model = tokenizer, model
 
+    def load(self) -> None:
+        if self._model is None:
+            self._load()
+
     def encode(self, texts: list[str]) -> np.ndarray:
         if not texts:
             return np.empty((0, 384), dtype=np.float32)
-        if self._model is None:
-            self._load()
+        self.load()
         import torch
         outputs = []
         for start in range(0, len(texts), 8):

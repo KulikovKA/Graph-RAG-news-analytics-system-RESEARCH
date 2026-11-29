@@ -34,14 +34,14 @@ def describe_evidence(bundle):
             if window["status"] == "valid"]
 
 
-def search(question, policy, analyzer, linker, retriever, extractor):
-    timings = {"document_ranking": 0.0}
+def search_stages(question, policy, analyzer, linker, retriever, extractor):
+    timings = {"document_ranking": 0.0, "e5_encoding": 0.0}
     started = perf_counter()
     analysis = analyzer.analyze(question)
     timings["query_analysis"] = perf_counter() - started
 
     started = perf_counter()
-    linking = linker.link(analysis, policy)
+    linking = linker.link(analysis, policy, timings=timings)
     seeds = linking["seeds"][:LIMITS.max_seeds]
     timings["entity_linking"] = perf_counter() - started
 
@@ -56,6 +56,15 @@ def search(question, policy, analyzer, linker, retriever, extractor):
     started = perf_counter()
     ranking = rerank_paths(question, retrieval, evidence, seeds, policy="C", top_k=RERANK_TOP_K, timings=timings)
     timings["path_reranking"] = perf_counter() - started - timings["document_ranking"]
+
+    return dict(analysis=analysis, linking=linking, seeds=seeds, retrieval=retrieval,
+                evidence=evidence, ranking=ranking, seconds=timings)
+
+
+def search(question, policy, analyzer, linker, retriever, extractor):
+    stages = search_stages(question, policy, analyzer, linker, retriever, extractor)
+    analysis, linking, seeds, retrieval, ranking, timings = (
+        stages[key] for key in ("analysis", "linking", "seeds", "retrieval", "ranking", "seconds"))
 
     by_mention = {(row["node_key"], row["mention_id"]): row for row in linking["candidates"]}
     entity_names = {entity.entity_id: entity.name for entity in linker.entities}
