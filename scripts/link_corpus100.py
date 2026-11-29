@@ -7,6 +7,7 @@ import re
 from tokenizers import Tokenizer
 
 from benchmark_contextual_shared_concepts import MODEL as DEFAULT_MODEL
+from build_corpus_graph import sha
 from contextual_shared_concepts import DocumentWindows, fit_window
 from corpus_graph_v2 import OUTPUT as GRAPH_ROOT, stored_inputs
 from shared_concepts_v2_pipeline import RECIPE, RESEARCH_GRAPH_NAMESPACE, REVISION, WINDOW, load_checked
@@ -33,7 +34,7 @@ class QueryContexts:
         return result
 
 
-def load_generation(graph_root: Path):
+def load_generation(graph_root: Path, *, include_publication: bool = False):
     current_path = graph_root / "CURRENT.json"
     current = load_checked(current_path)
     request = current["request"]
@@ -41,7 +42,9 @@ def load_generation(graph_root: Path):
         raise ValueError("Invalid graph generation request ID")
     folder = graph_root / "generations" / request
     inputs = stored_inputs(folder, request)
-    catalog = load_checked(folder / "catalog" / "catalog.json")
+    catalog_path = folder / "catalog" / "catalog.json"
+    catalog_sha256 = sha(catalog_path) if include_publication else None
+    catalog = load_checked(catalog_path)
     verification = load_checked(folder / "verification.json")
     recipe = inputs.metadata["recipe"]
     fingerprints = {entity.entity_id: entity.fingerprint for entity in inputs.entities}
@@ -65,6 +68,12 @@ def load_generation(graph_root: Path):
                     payload_sha256=current["payload_sha256"], recipe_sha256=recipe_hash,
                     entity_index_sha256=digest(fingerprints), entity_count=len(inputs.entities),
                     document_count=len(documents))
+    if include_publication:
+        counts = verification["counts"]["nodes"]
+        if (counts["RELEXDocument"] != len(documents) or counts["RELEXEntity"] != len(inputs.entities)
+                or sha(catalog_path) != catalog_sha256):
+            raise ValueError("Published node counts or catalog checksum differ from local inputs")
+        snapshot.update(target=current["target"], catalog_sha256=catalog_sha256)
     return inputs, snapshot
 
 

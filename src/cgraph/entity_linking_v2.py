@@ -1,4 +1,4 @@
-"""Двухканальный Entity Linking для замороженного графа Corpus100."""
+"""Двухканальный Entity Linking для графа Shared Concepts V2."""
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -6,12 +6,9 @@ import numpy as np
 
 from cgraph.entity_linking import E5Encoder
 from cgraph.query_analysis import QueryAnalysis
-from cgraph.retrieval_types import Seed, validate_seed
+from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as NAMESPACE, Seed, validate_seed
 from cgraph.semantic_concepts import cosine_matrix
 from cgraph.shared_concepts_v2 import DIMENSION, Entity, unit
-
-NAMESPACE = "relex_corpus100_shared_concepts_v2"
-
 
 @dataclass(frozen=True)
 class LinkingPolicy:
@@ -76,10 +73,10 @@ class EntityLinkerV2:
                  context_inputs: Callable[[QueryAnalysis], list[str]], *, encoder=None):
         self.entities = tuple(sorted(entities, key=lambda e: e.entity_id))
         if not self.entities or len({e.entity_id for e in self.entities}) != len(self.entities):
-            raise ValueError("Expected unique Corpus100 entity IDs")
+            raise ValueError("Expected unique Shared Concepts V2 entity IDs")
         self.vectors = np.stack([e.vectors for e in self.entities], axis=1)
         if self.vectors.shape != (2, len(self.entities), DIMENSION):
-            raise ValueError("Invalid Corpus100 vector layout")
+            raise ValueError("Invalid Shared Concepts V2 vector layout")
         unit(self.vectors)
         self.encoder = encoder if encoder is not None else E5Encoder(model)
         self.context_inputs = context_inputs

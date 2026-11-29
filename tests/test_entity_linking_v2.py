@@ -97,6 +97,8 @@ def test_generation_follows_current_and_accepts_appended_vectors(tmp_path):
                   window=corpus.WINDOW, embedding=corpus.RECIPE,
                   model_files_sha256={key: "hash" for key in ("tokenizer.json", "model.safetensors", "config.json")})
 
+    target = dict(uri="bolt://localhost:7687", database="neo4j", container="research-neo4j")
+
     def publish(request, generation, count):
         entities = [Entity.create(
             dict(entity_id=f"e:{i}", document_id=f"d{i}", name=f"Entity {i}", entity_types=["OBJECT"],
@@ -111,8 +113,10 @@ def test_generation_follows_current_and_accepts_appended_vectors(tmp_path):
             source, entities, dict(recipe=recipe, research_graph=NAMESPACE)))
         write_checked(folder / "catalog/catalog.json", dict(
             generation=generation, status="complete", fingerprints={e.entity_id: e.fingerprint for e in entities}))
-        write_checked(folder / "verification.json", {"status": "PASS"})
-        write_checked(tmp_path / "CURRENT.json", dict(request=request, generation=generation, payload_sha256="payload"))
+        write_checked(folder / "verification.json", dict(
+            status="PASS", counts=dict(nodes=dict(RELEXDocument=count, RELEXEntity=count))))
+        write_checked(tmp_path / "CURRENT.json", dict(request=request, generation=generation,
+                                                       payload_sha256="payload", target=target))
         return folder
 
     publish("a" * 64, "base", 1)
@@ -121,6 +125,8 @@ def test_generation_follows_current_and_accepts_appended_vectors(tmp_path):
     loaded, snapshot = corpus.load_generation(tmp_path)
     assert (snapshot["generation"], snapshot["entity_count"]) == ("delta", 2)
     assert [e.entity_id for e in loaded.entities] == ["e:0", "e:1"]
+    _, publication = corpus.load_generation(tmp_path, include_publication=True)
+    assert publication == snapshot | dict(target=target, catalog_sha256=corpus.sha(appended / "catalog/catalog.json"))
     write_checked(appended / "catalog/catalog.json", dict(generation="base", status="complete"))
     with pytest.raises(ValueError, match="published Corpus100"):
         corpus.load_generation(tmp_path)

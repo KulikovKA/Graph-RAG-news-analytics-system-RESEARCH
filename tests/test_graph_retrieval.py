@@ -1,11 +1,11 @@
 import pytest
 
-from cgraph.graph_retrieval import GraphRetriever, TraversalLimits
-from cgraph.retrieval_types import SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE as NS
+from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration, TraversalLimits
+from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as V2_NS, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE as NS
 
 
-def node(identity, doc="d1", concept=False):
-    p = {"key": NS + ":" + identity, "namespace": NS, "fingerprint": "kg-fingerprint"}
+def node(identity, doc="d1", concept=False, *, namespace=NS):
+    p = {"key": namespace + ":" + identity, "namespace": namespace, "fingerprint": "kg-fingerprint"}
     p["concept_id" if concept else "entity_id"] = identity
     if not concept:
         p["document_id"] = doc
@@ -15,9 +15,11 @@ def node(identity, doc="d1", concept=False):
 def edge(a, b, kind, name, **extra):
     h, hl = a
     t, tl = b
-    p = {"key": NS + ":" + name, "namespace": NS, "fingerprint": "kg-fingerprint", **extra}
+    ns = h["namespace"]
+    p = {"key": ns + ":" + name, "namespace": ns, "fingerprint": "kg-fingerprint", **extra}
     if kind == "RELEX_REL":
-        p.update(head_id=h["key"][len(NS)+1:], tail_id=t["key"][len(NS)+1:], relation_type="CAUSES", document_id="d1", evidence_json='{"text":"original"}')
+        p.update(head_id=h["entity_id"], tail_id=t["entity_id"], relation_type="CAUSES",
+                 document_id=h["document_id"], evidence_json='{"text":"original"}')
     if kind == "HAS_SHARED_CONCEPT":
         p.setdefault("document_id", h["document_id"])
     return {"head": h, "tail": t, "head_labels": hl, "tail_labels": tl, "kind": kind, "properties": p}
@@ -45,12 +47,12 @@ class FakeDriver:
             return [{"fingerprint": "kg-fingerprint"}]
         if "AS node" in query:
             return [{"node": p, "labels": labels} for p, labels in self.nodes if p["key"] == params["key"]]
-        rows = [e for e in self.edges if params["key"] in (e["head"]["key"], e["tail"]["key"])]
+        rows = [e for e in self.edges if e["kind"] in query and params["key"] in (e["head"]["key"], e["tail"]["key"])]
         return sorted(rows, key=lambda e: e["properties"]["key"])[:params["limit"]]
 
 
 def seed(n):
-    return {"node_key": n[0]["key"], "entity_id": n[0]["key"][len(NS)+1:],
+    return {"node_key": n[0]["key"], "entity_id": n[0]["entity_id"],
             "document_id": n[0]["document_id"], "mention_id": None, "score": 1.0, "match_method": "exact"}
 
 
@@ -322,3 +324,50 @@ def test_seed_fair_rotates_past_incomplete_concept_expansion():
 def test_production_candidate_budget_preserves_explicit_baseline():
     assert TraversalLimits().max_candidates == 100
     assert TraversalLimits(max_candidates=200).max_candidates == 200
+
+
+class V2Driver(FakeDriver):
+    def __init__(self, nodes, edges, markers):
+        super().__init__(nodes, edges)
+        self.markers = iter(markers)
+
+    def run(self, query, **params):
+        if "scv2_generation" in query:
+            self.calls.append((query, params))
+            return next(self.markers)
+        return super().run(query, **params)
+
+
+V2_MARKER = dict(fingerprint="kg-fingerprint", generation="current", catalog_sha256="catalog")
+
+
+def test_v2_only_traverses_facts_and_one_complete_concept_bridge():
+    a, b, c, other = [node(key, doc, namespace=V2_NS) for key, doc in zip("abcz", ("d1", "d2", "d2", "d3"))]
+    x, y = [node(key, concept=True, namespace=V2_NS) for key in ("scv2:x", "scv2:y")]
+    fields = dict(generation="current", factual=False, identity=False, fact_inheritance_allowed=False)
+    for concept in (x, y):
+        concept[0].update(fields)
+    rows = [edge(h, t, "HAS_SHARED_CONCEPT", f"m{i}", entity_id=h[0]["entity_id"],
+                 concept_id=t[0]["concept_id"], **fields)
+            for i, (h, t) in enumerate(((a, x), (b, x), (b, y), (other, y)))]
+    rows.extend((edge(b, c, "RELEX_REL", "fact"), edge(a, other, "SIMILAR_TO", "0-sim"),
+                 edge(a, other, "RELEX_MENTIONS", "0-mentions")))
+    driver = V2Driver([a, b, c, other, x, y], rows, [[V2_MARKER], [V2_MARKER]])
+    retriever = GraphRetriever(driver, namespace=V2_NS, generation=SharedConceptsGeneration("current", "catalog"))
+    result = retriever.retrieve([seed(a)])
+    assert [[e["type"] for e in p["edges"]] for p in result["paths"]] == [
+        ["HAS_SHARED_CONCEPT", "HAS_SHARED_CONCEPT"], ["HAS_SHARED_CONCEPT", "HAS_SHARED_CONCEPT", "RELEX_REL"]]
+    assert [e["traversed_reverse"] for e in result["paths"][0]["edges"]] == [False, True]
+    adjacency = [query for query, _ in driver.calls if "AS kind" in query]
+    assert adjacency and all("SIMILAR_TO" not in query and "RELEX_MENTIONS" not in query for query in adjacency)
+
+
+@pytest.mark.parametrize("markers", [
+    [[]], [[V2_MARKER, V2_MARKER]], [[{**V2_MARKER, "catalog_sha256": "wrong"}]],
+    [[V2_MARKER], [{**V2_MARKER, "generation": "next"}]],
+])
+def test_v2_rejects_missing_ambiguous_or_changed_publication_even_without_seeds(markers):
+    driver = V2Driver([], [], markers)
+    retriever = GraphRetriever(driver, namespace=V2_NS, generation=SharedConceptsGeneration("current", "catalog"))
+    with pytest.raises(ValueError, match="differs from CURRENT"):
+        retriever.retrieve([])

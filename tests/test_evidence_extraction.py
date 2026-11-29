@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from cgraph.evidence_extraction import EvidenceExtractor, extract_evidence
-from cgraph.retrieval_types import TARGET_NAMESPACE as NS, graph_path_id
+from cgraph.retrieval_types import SHARED_CONCEPTS_V2_NAMESPACE as V2_NS, TARGET_NAMESPACE as NS, graph_path_id
 
 
 def document(text="β RNA uses ATP. RNA binds proteins.", identity="d1"):
@@ -95,6 +95,31 @@ def test_multiple_sources_and_windows_keep_associations():
     assert result["status"] == "valid"
     assert [s["source_triple_id"] for s in result["edges"][0]["source_relations"]] == ["t:r1", "t:other"]
     assert result["diagnostics"]["valid_windows"] == 4
+
+
+@pytest.mark.parametrize("override,reason", [({}, None), ({"triple_id": "wrong"}, "source_triple_ids_mismatch"),
+                                            ({"source_relation_json": "{"}, "invalid_source_relation_json")])
+def test_v2_single_source_has_exact_offsets_and_is_validated(override, reason):
+    doc = document()
+    e = edge(doc, reverse=True)
+    props = e["properties"]
+    source, = json.loads(props.pop("source_relations_json"))
+    props.pop("source_relation_count")
+    props.pop("source_triple_ids")
+    for record in (doc, e, props):
+        for field in ("key", "head_key", "tail_key"):
+            if field in record:
+                record[field] = record[field].replace(NS, V2_NS, 1)
+    doc["namespace"] = props["namespace"] = V2_NS
+    props.update(triple_id=source["triple_id"], source_relation_json=json.dumps(source))
+    props.update(override)
+    result = extract_evidence([path([e])], {"d1": doc}, namespace=V2_NS, graph_fingerprint="fp")[0]
+    if reason:
+        assert result["status"] == "invalid" and any(reason in item for item in result["reasons"])
+    else:
+        assert result["status"] == "valid" and result["edges"][0]["edge"] == e
+        window, = result["edges"][0]["source_relations"][0]["windows"]
+        assert window["text"] == doc["text"][window["start"]:window["end"]] == "RNA uses ATP."
 
 
 @pytest.mark.parametrize("updates,reason", [

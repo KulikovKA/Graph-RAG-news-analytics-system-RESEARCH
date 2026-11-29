@@ -12,7 +12,7 @@ import hashlib
 import json
 from typing import Iterable, Mapping
 
-from .retrieval_types import (GraphPath, RetrievalResult, TARGET_NAMESPACE, MAX_PHYSICAL_HOPS,
+from .retrieval_types import (GraphPath, RetrievalResult, TARGET_NAMESPACE, MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACE,
                               SUSPICIOUS_CELL_PAIRS, validate_graph_path)
 
 
@@ -117,15 +117,19 @@ def _fact(edge, documents, document_errors):
               "source_relations": [], "reasons": []}
     reasons = result["reasons"]
     props = edge["properties"]
+    single_source = props.get("namespace") == SHARED_CONCEPTS_V2_NAMESPACE
+    source_field = "source_relation_json" if single_source else "source_relations_json"
     try:
-        sources = json.loads(props.get("source_relations_json", ""))
+        raw = json.loads(props.get(source_field, ""))
     except (ValueError, TypeError):
-        reasons.append("invalid_source_relations_json")
+        reasons.append(f"invalid_{source_field}")
         return result
+    # В V2 одно физическое ребро хранит одну исходную тройку.
+    sources = [raw] if single_source else raw
     if not isinstance(sources, list) or not sources:
         reasons.append("missing_source_relations")
         return result
-    ids = props.get("source_triple_ids")
+    ids = [props.get("triple_id")] if single_source else props.get("source_triple_ids")
     ids_valid = isinstance(ids, list) and bool(ids) and all(_nonempty(i) for i in ids)
     source_ids = [s.get("triple_id") for s in sources if isinstance(s, dict)]
     mapping_valid = (ids_valid and all(_nonempty(i) for i in source_ids)
@@ -220,7 +224,7 @@ class EvidenceExtractor:
     """Optional Neo4j adapter: one batched MATCH through execute_read, with timeout."""
 
     def __init__(self, driver, *, database=None, namespace=TARGET_NAMESPACE):
-        if namespace != TARGET_NAMESPACE:
+        if namespace not in (TARGET_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACE):
             raise ValueError("Unsupported namespace")
         self.driver, self.database, self.namespace = driver, database, namespace
 

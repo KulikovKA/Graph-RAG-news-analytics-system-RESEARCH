@@ -1,0 +1,117 @@
+"""Поиск доказательств по англоязычному вопросу в опубликованном графе Shared Concepts V2."""
+from argparse import ArgumentParser
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sys
+from time import perf_counter
+
+from neo4j import GraphDatabase
+
+from corpus_graph_v2_neo4j import read_credentials
+from link_corpus100 import DEFAULT_MODEL, GRAPH_ROOT, build_linker, load_generation
+from cgraph.entity_linking_v2 import NAMESPACE, LinkingPolicy
+from cgraph.evidence_extraction import EvidenceExtractor
+from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration, TraversalLimits
+from cgraph.path_reranking import rerank_paths
+from cgraph.query_analysis import QueryAnalyzer
+
+LIMITS = TraversalLimits(max_hops=5, max_neighbors=50, max_candidates=200,
+                         max_relationships=1000, max_seeds=32, timeout_seconds=10)
+RERANK_TOP_K = 5
+
+
+def describe_path(path):
+    return {**path, "edges": [{k: v for k, v in edge.items() if k != "properties"} for edge in path["edges"]]}
+
+
+def describe_evidence(bundle):
+    return [dict(path_edge_key=item["edge"]["key"], source_triple_id=source["source_triple_id"],
+                 source_head_id=source["source"]["head_id"], source_tail_id=source["source"]["tail_id"],
+                 **{k: window[k] for k in ("document_id", "revision_id", "text_sha256", "source_url", "title",
+                                          "window_id", "start", "end", "text")})
+            for item in bundle["edges"] for source in item["source_relations"] for window in source["windows"]
+            if window["status"] == "valid"]
+
+
+def search(question, policy, analyzer, linker, retriever, extractor):
+    timings = {"document_ranking": 0.0}
+    started = perf_counter()
+    analysis = analyzer.analyze(question)
+    timings["query_analysis"] = perf_counter() - started
+
+    started = perf_counter()
+    linking = linker.link(analysis, policy)
+    seeds = linking["seeds"][:LIMITS.max_seeds]
+    timings["entity_linking"] = perf_counter() - started
+
+    started = perf_counter()
+    retrieval = retriever.retrieve(seeds, LIMITS, seed_fair=False)
+    timings["graph_retrieval"] = perf_counter() - started
+
+    started = perf_counter()
+    evidence = extractor.extract(retrieval)
+    timings["evidence_extraction"] = perf_counter() - started
+
+    started = perf_counter()
+    ranking = rerank_paths(question, retrieval, evidence, seeds, policy="C", top_k=RERANK_TOP_K, timings=timings)
+    timings["path_reranking"] = perf_counter() - started - timings["document_ranking"]
+
+    by_mention = {(row["node_key"], row["mention_id"]): row for row in linking["candidates"]}
+    entity_names = {entity.entity_id: entity.name for entity in linker.entities}
+    reported_seeds = [dict(by_mention[seed["node_key"], seed["mention_id"]], name=entity_names[seed["entity_id"]])
+                      for seed in seeds]
+    top_paths = [dict({k: v for k, v in item.items() if k not in ("path", "evidence")},
+                      path=describe_path(item["path"]), evidence=describe_evidence(item["evidence"]))
+                 for item in ranking["paths"]]
+    return dict(query_analysis=analysis, entity_linking=dict(policy=asdict(policy), variant=linking["variant"],
+                unresolved_mentions=linking["unresolved_mentions"], seeds=reported_seeds,
+                omitted_by_max_seeds=len(linking["seeds"]) - len(seeds)),
+                graph_retrieval={**retrieval, "paths": [describe_path(path) for path in retrieval["paths"]]},
+                reranking={k: v for k, v in ranking.items() if k != "paths"} | {"policy": "C"},
+                top_5=top_paths, seconds=timings)
+
+
+def main(argv=None):
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("question")
+    parser.add_argument("--graph-root", type=Path, default=GRAPH_ROOT)
+    parser.add_argument("--e5-model", type=Path, default=DEFAULT_MODEL)
+    parser.add_argument("--neo4j-env", type=Path)
+    parser.add_argument("--threshold-name", type=float, required=True)
+    parser.add_argument("--alpha", type=float, required=True)
+    parser.add_argument("--top-k", type=int, required=True)
+    parser.add_argument("--threshold-score", type=float)
+    args = parser.parse_args(argv)
+    try:
+        policy = LinkingPolicy(args.threshold_name, args.alpha, args.top_k, args.threshold_score)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not args.question.strip():
+        parser.error("Требуется непустой вопрос")
+
+    print("ПРЕДУПРЕЖДЕНИЕ: ПЕРВАЯ ЗАГРУЗКА АРТЕФАКТОВ И ЛОКАЛЬНЫХ МОДЕЛЕЙ МОЖЕТ ЗАНЯТЬ ВРЕМЯ.",
+          file=sys.stderr, flush=True)
+    started = perf_counter()
+    credentials = read_credentials(args.neo4j_env)
+    inputs, snapshot = load_generation(args.graph_root, include_publication=True)
+    generation = SharedConceptsGeneration(snapshot["generation"], snapshot["catalog_sha256"])
+    linker = build_linker(inputs, args.e5_model)
+    del inputs
+    target = snapshot["target"]
+    setup_seconds = perf_counter() - started
+    with GraphDatabase.driver(target["uri"], auth=credentials, connection_timeout=10,
+                              max_transaction_retry_time=0) as driver:
+        graph = dict(database=target["database"], namespace=NAMESPACE)
+        result = search(args.question, policy, QueryAnalyzer(threshold=0.15), linker,
+                        GraphRetriever(driver, generation=generation, **graph), EvidenceExtractor(driver, **graph))
+    result["graph"] = snapshot
+    result["profile"] = dict(limits=asdict(LIMITS), seed_fair=False, rerank_top_k=RERANK_TOP_K)
+    result["seconds"]["setup"] = setup_seconds
+    result["seconds"]["total"] = perf_counter() - started
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

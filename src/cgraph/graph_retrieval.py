@@ -6,7 +6,7 @@ from itertools import islice
 from typing import Iterable
 import math
 
-from .retrieval_types import (MAX_PHYSICAL_HOPS, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE,
+from .retrieval_types import (MAX_PHYSICAL_HOPS, SHARED_CONCEPTS_V2_NAMESPACE, SUSPICIOUS_CELL_PAIRS, TARGET_NAMESPACE,
                               GraphEdge, GraphPath, RetrievalResult, Seed, graph_path_id,
                               validate_graph_path, validate_seed)
 
@@ -39,6 +39,12 @@ _FINGERPRINT_QUERY = """
 MATCH (n {namespace: $namespace})
 RETURN n.fingerprint AS fingerprint LIMIT 1
 """
+_GENERATION_QUERY = """
+MATCH (d:RELEXDocument {namespace: $namespace})
+WHERE d.scv2_generation IS NOT NULL
+RETURN d.fingerprint AS fingerprint, d.scv2_generation AS generation,
+       d.scv2_catalog_sha256 AS catalog_sha256 LIMIT 2
+"""
 _ADJACENCY_QUERY = """
 MATCH (n {namespace: $namespace, key: $key})-[r:RELEX_REL|SIMILAR_TO|HAS_SHARED_CONCEPT]-(other)
 WHERE r.namespace = $namespace AND other.namespace = $namespace
@@ -48,6 +54,31 @@ RETURN properties(startNode(r)) AS head, labels(startNode(r)) AS head_labels,
 ORDER BY r.key, other.key
 LIMIT $limit
 """
+_V2_NODE_QUERY = _NODE_QUERY.replace("MATCH (n ", "MATCH (n:RELEXEntity ")
+_V2_ADJACENCY_QUERY = """
+MATCH (n:{label} {{namespace: $namespace, key: $key}})-[r:RELEX_REL|HAS_SHARED_CONCEPT]-(other)
+WHERE r.namespace = $namespace AND other.namespace = $namespace
+WITH r, other, startNode(r) AS h, endNode(r) AS t
+RETURN h {{.key, .namespace, .fingerprint, .entity_id, .concept_id, .document_id,
+           .generation, .factual, .identity, .fact_inheritance_allowed}} AS head, labels(h) AS head_labels,
+       t {{.key, .namespace, .fingerprint, .entity_id, .concept_id, .document_id,
+           .generation, .factual, .identity, .fact_inheritance_allowed}} AS tail, labels(t) AS tail_labels,
+       type(r) AS kind, properties(r) AS properties
+ORDER BY r.key, other.key
+LIMIT $limit
+"""
+_V2_ENTITY_ADJACENCY = _V2_ADJACENCY_QUERY.format(label="RELEXEntity")
+_V2_CONCEPT_ADJACENCY = _V2_ADJACENCY_QUERY.format(label="RELEXConcept")
+
+
+@dataclass(frozen=True)
+class SharedConceptsGeneration:
+    generation: str
+    catalog_sha256: str
+
+    def __post_init__(self):
+        if not all(isinstance(value, str) and value for value in (self.generation, self.catalog_sha256)):
+            raise ValueError("Shared Concepts V2 requires a generation and catalog checksum")
 
 
 class GraphRetriever:
@@ -60,10 +91,16 @@ class GraphRetriever:
     Neo4j may inspect more relationships internally for ordering and filtering.
     """
 
-    def __init__(self, driver, *, database=None, namespace=TARGET_NAMESPACE):
-        if namespace != TARGET_NAMESPACE:
+    def __init__(self, driver, *, database=None, namespace=TARGET_NAMESPACE,
+                 generation: SharedConceptsGeneration | None = None):
+        if namespace not in (TARGET_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACE):
             raise ValueError("Unsupported namespace")
+        if (namespace == SHARED_CONCEPTS_V2_NAMESPACE) != (generation is not None):
+            raise ValueError("Shared Concepts V2 namespace and generation must be supplied together")
         self.driver, self.database, self.namespace = driver, database, namespace
+        self.generation = generation
+        self.edge_types = {"RELEX_REL", "HAS_SHARED_CONCEPT"} if generation else {
+            "RELEX_REL", "HAS_SHARED_CONCEPT", "SIMILAR_TO"}
 
     def retrieve(self, seeds: Iterable[Seed], limits: TraversalLimits | dict | None = None,
                  *, seed_fair: bool = False) -> RetrievalResult:
@@ -93,18 +130,28 @@ class GraphRetriever:
         with self.driver.session(**options) as session:
             return session.execute_read(read)
 
-    def _retrieve(self, tx, seeds: list[Seed], limits: TraversalLimits, *,
-                  seed_fair: bool = False) -> RetrievalResult:
-        ns = self.namespace
-        records = list(tx.run(_FINGERPRINT_QUERY, namespace=ns))
+    def _fingerprint(self, tx):
+        query = _GENERATION_QUERY if self.generation else _FINGERPRINT_QUERY
+        records = list(tx.run(query, namespace=self.namespace))
+        if self.generation and (len(records) != 1
+                or records[0]["generation"] != self.generation.generation
+                or records[0]["catalog_sha256"] != self.generation.catalog_sha256):
+            raise ValueError("Neo4j Shared Concepts V2 generation/catalog differs from CURRENT")
         fingerprint = records[0]["fingerprint"] if records else None
         if not isinstance(fingerprint, str) or not fingerprint:
             raise ValueError("Namespace has no graph fingerprint")
+        return fingerprint
+
+    def _retrieve(self, tx, seeds: list[Seed], limits: TraversalLimits, *,
+                  seed_fair: bool = False) -> RetrievalResult:
+        ns = self.namespace
+        fingerprint = self._fingerprint(tx)
         diagnostics = {"nodes_examined": 0, "relationships_examined": 0, "limits_hit": []}
         hits: set[str] = set()
         queue = deque()
+        node_query = _V2_NODE_QUERY if self.generation else _NODE_QUERY
         for seed in seeds:
-            records = list(tx.run(_NODE_QUERY, namespace=ns, key=seed["node_key"]))
+            records = list(tx.run(node_query, namespace=ns, key=seed["node_key"]))
             diagnostics["nodes_examined"] += len(records)
             if len(records) != 1:
                 raise ValueError("Seed node missing or ambiguous")
@@ -136,6 +183,8 @@ class GraphRetriever:
                 break
             paths.append(path)
             streams.append(stream)
+        if self.generation and self._fingerprint(tx) != fingerprint:
+            raise ValueError("Neo4j graph fingerprint changed during traversal")
         diagnostics["limits_hit"] = sorted(hits)
         return {"namespace": ns, "graph_fingerprint": fingerprint, "paths": paths,
                 "truncated": bool(hits), "diagnostics": diagnostics}
@@ -152,7 +201,10 @@ class GraphRetriever:
                 hits.add("max_relationships")
                 break
             cap = min(limits.max_neighbors, remaining)
-            rows = list(tx.run(_ADJACENCY_QUERY, namespace=ns, key=nodes[-1], limit=cap))
+            query = _ADJACENCY_QUERY
+            if self.generation:
+                query = _V2_CONCEPT_ADJACENCY if memberships == 1 else _V2_ENTITY_ADJACENCY
+            rows = list(tx.run(query, namespace=ns, key=nodes[-1], limit=cap))
             diagnostics["relationships_examined"] += len(rows)
             diagnostics["nodes_examined"] += len(rows)
             if len(rows) == cap:
@@ -172,11 +224,19 @@ class GraphRetriever:
                 if hk == tk or next_key in nodes or props.get("key") in {e["key"] for e in edges}:
                     continue
                 kind = row["kind"]
-                if kind not in ("RELEX_REL", "SIMILAR_TO", "HAS_SHARED_CONCEPT"):
+                if kind not in self.edge_types:
                     raise ValueError("Unexpected relationship type")
                 hlabels, tlabels = row["head_labels"], row["tail_labels"]
                 if kind == "HAS_SHARED_CONCEPT":
                     if "RELEXEntity" not in hlabels or "RELEXConcept" not in tlabels:
+                        continue
+                    if self.generation and (props.get("generation") != self.generation.generation
+                            or tail.get("generation") != self.generation.generation):
+                        raise ValueError("Shared Concepts V2 membership or concept generation mismatch")
+                    if self.generation and (props.get("entity_id") != head.get("entity_id")
+                            or props.get("concept_id") != tail.get("concept_id")
+                            or any(props.get(flag) is not False or tail.get(flag) is not False
+                                   for flag in ("factual", "identity", "fact_inheritance_allowed"))):
                         continue
                     pair = (hk[len(ns) + 1:], tk[len(ns) + 1:])
                     if (pair in SUSPICIOUS_CELL_PAIRS or props.get("requires_review") is True or

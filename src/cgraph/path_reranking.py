@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 import re
+from time import perf_counter
 from typing import Iterable, Literal, Mapping
 
 from .retrieval_types import RetrievalResult, Seed, validate_graph_path, validate_seed
@@ -99,7 +100,8 @@ DEFAULT_RERANKING_POLICY: RerankingPolicy = "C"
 
 def rerank_paths(question: str, retrieval: RetrievalResult, evidence: Iterable[dict],
                  seeds: Iterable[Seed] = (), *, top_k: int = 5, policy: RerankingPolicy | None = None,
-                 entity_nodes: Mapping[str, dict] | None = None) -> dict:
+                 entity_nodes: Mapping[str, dict] | None = None,
+                 timings: dict[str, float] | None = None) -> dict:
     """Return up to five evidence-backed paths, plus exclusions and diagnostics.
 
     Evidence must come from evidence_extraction for this exact retrieval.
@@ -187,8 +189,11 @@ def rerank_paths(question: str, retrieval: RetrievalResult, evidence: Iterable[d
     else:
         from .document_ranking import select_documents
 
+        started = perf_counter() if timings is not None else 0.0
         selected = select_documents(question, candidates, top_k, result["excluded"], policy,
                                     retrieval["graph_fingerprint"], entity_nodes)
+        if timings is not None:
+            timings["document_ranking"] = perf_counter() - started
     paths = []
     for rank, candidate in enumerate(selected, 1):
         item = {k: candidate[k] for k in ("path_id", "path", "evidence", "base_score", "score",
