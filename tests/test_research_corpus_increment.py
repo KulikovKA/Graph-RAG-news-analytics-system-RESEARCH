@@ -1,9 +1,12 @@
 
 from contextlib import nullcontext
 from copy import deepcopy
+import gc
 from pathlib import Path
 from types import SimpleNamespace
+from time import perf_counter
 import sys
+import weakref
 
 import pytest
 
@@ -13,6 +16,7 @@ import corpus_graph_v2 as v2
 import corpus_graph_v2_neo4j as neo
 from corpus_graph_v2_inputs import check_delta_recipe
 from shared_concepts_v2_pipeline import load_checked, write_checked
+from corpus_graph_v2_inputs import ResourceBudgetExceeded
 from test_corpus_graph_v2 import MemoryNeo4j
 
 
@@ -128,6 +132,19 @@ def test_operation_replays_after_commit_before_completion_record(pipeline, monke
     job = "b" * 64
     config, options = increment.settings(1, ["T42"]), {"threads": 2}
     calls = []
+    payload_refs = []
+    class ParentPayload(dict):
+        pass
+
+    real_saved_payload = v2.saved_payload
+
+    def tracked_payload(*args):
+        payload = ParentPayload(real_saved_payload(*args))
+        payload_refs.append(weakref.ref(payload))
+        return payload
+
+    monkeypatch.setattr(v2, "saved_payload", tracked_payload)
+
     def get(*_):
         calls.append("api")
         return {"results": [work("W2", "Distinct research", "dogs cats mice reptiles")],
@@ -136,6 +153,8 @@ def test_operation_replays_after_commit_before_completion_record(pipeline, monke
     monkeypatch.setattr(increment.upstream, "configure", lambda _: {"model": "fake"})
 
     def prepare(folder, parent, docs, *_):
+        gc.collect()
+        assert payload_refs[-1]() is None
         assert [d["document_id"] for d in docs] == ["W2"]
         assert parent == "parent"
         calls.append("inference")
@@ -179,6 +198,21 @@ def test_cpu_wheel_compatibility_requires_same_recipe():
         check_delta_recipe(expected, actual, platform="win32")
     with pytest.raises(ValueError):
         check_delta_recipe(expected, actual | {"window": "other"}, platform="linux")
+
+
+def test_resource_budget_failure_retains_measured_rss_without_traceback_text():
+    error = ResourceBudgetExceeded(2**31, 2**31 - 1, 4.12345, 1800)
+    failure = increment.safe_failure(error, "embeddings")
+    assert failure == {
+        "stage": "embeddings",
+        "exception_type": "ResourceBudgetExceeded",
+        "code": "resource_budget",
+        "rss_bytes": 2**31,
+        "rss_limit_bytes": 2**31 - 1,
+        "elapsed_seconds": 4.123,
+        "time_limit_seconds": 1800,
+    }
+    assert "Shared Concepts V2 resource budget reached" in str(error)
 
 
 def test_neo4j_lock_memory_rejection_and_rollback(monkeypatch):

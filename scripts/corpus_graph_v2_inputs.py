@@ -36,6 +36,15 @@ class Inputs:
     metadata: dict
 
 
+class ResourceBudgetExceeded(RuntimeError):
+    def __init__(self, rss_bytes, max_rss_bytes, elapsed_seconds, max_seconds):
+        self.rss_bytes = rss_bytes
+        self.max_rss_bytes = max_rss_bytes
+        self.elapsed_seconds = elapsed_seconds
+        self.max_seconds = max_seconds
+        super().__init__("Shared Concepts V2 resource budget reached")
+
+
 def approved_config(path=APPROVED):
     raw = read_configuration(path)
     if ((raw.pop("embedding_model"), raw.pop("embedding_revision"), raw.pop("window")) != (MODEL, REVISION, WINDOW)
@@ -163,7 +172,16 @@ def delta_inputs(folder, identity, previous, base, model, cache, threads, max_se
             raise ValueError("Provide precomputed entities.json or --e5-model for new documents")
         with MemorySampler() as sampler:
             budget = ResourceBudget(sampler, perf_counter(), max_seconds, max_rss)
-            vectors, metadata = vectorize(profiles, docs, model, cache, threads, budget)
+            try:
+                vectors, metadata = vectorize(profiles, docs, model, cache, threads, budget)
+            except RuntimeError as error:
+                if str(error).startswith("Shared Concepts V2 resource budget reached"):
+                    raise ResourceBudgetExceeded(
+                        sampler.peak, max_rss, perf_counter() - budget.started, max_seconds
+                    ) from None
+                raise
+        metadata["peak_rss_bytes"] = sampler.peak
+        metadata["elapsed_seconds"] = round(perf_counter() - budget.started, 3)
         actual = metadata["recipe"]
         check_delta_recipe(recipe, actual)
         runtime = actual["versions"]
@@ -176,4 +194,10 @@ def delta_inputs(folder, identity, previous, base, model, cache, threads, max_se
     return Inputs(dict(documents=all_docs, resolution=merged),
                   previous.entities + vectors,
                   dict(recipe=recipe, research_graph=RESEARCH_GRAPH_NAMESPACE, delta=identity)
-                  | (dict(delta_embedding_runtime=runtime) if runtime is not None else {}))
+                  | (dict(delta_embedding_runtime=runtime) if runtime is not None else {})
+                  | (dict(delta_embedding_runtime_metrics={
+                      "embedding_peak_rss_bytes": metadata["peak_rss_bytes"],
+                      "embedding_elapsed_seconds": metadata["elapsed_seconds"],
+                      "embedding_cache_hits": metadata["cache"]["cache_hits"],
+                      "embedding_vectors_encoded": metadata["cache"]["encoded"],
+                  }) if runtime is not None else {}))

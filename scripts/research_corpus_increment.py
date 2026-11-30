@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import runpy
 import signal
+import psutil
 from time import perf_counter
 
 from filelock import FileLock
@@ -17,7 +18,12 @@ import corpus_graph_v2 as v2
 import corpus_graph_v2_neo4j as publication
 from cgraph.ner_v2.io import validate_document, write_jsonl
 from cgraph.ner_v2.openalex import SELECT, OpenAlexClient, source_record
-from corpus_graph_v2_inputs import check_delta_recipe, delta_identity, runtime_vector_recipe
+from corpus_graph_v2_inputs import (
+    ResourceBudgetExceeded,
+    check_delta_recipe,
+    delta_identity,
+    runtime_vector_recipe,
+)
 from run_shared_concepts_v2 import limits, resource_options
 from shared_concepts_v2_pipeline import load_checked, source_identity, write_checked
 
@@ -119,7 +125,7 @@ class Extraction(upstream.Run):
 
     def stage(self, name, finished, total, recovered, previous, start, errors=0):
         super().stage(name, finished, total, recovered, previous, start, errors)
-        self.report.emit(name, finished, total)
+        self.report.progress(name, finished, total)
 
     def error(self, stage, unit, message):
         super().error(stage, unit, "document_worker_failed")
@@ -167,10 +173,18 @@ def prepare_delta(folder, parent, documents, config, workers, report):
                         raise ValueError("ER identities overlap between documents")
                     combined[key].update(resolution[key])
                 combined["relations"].extend(resolution["relations"])
-                report.emit("er", index, len(documents))
+                report.progress("er", index, len(documents))
 
     path = delta / "entity_resolution.json"
     upstream.checkpoint(path, dict(stage="entity_resolution", recipe=run.fingerprint), combined, 0)
+    report.values["model_peak_rss_bytes"] = memory.peak
+    report.values["metrics"] = report.values.get("metrics", {}) | {
+        "ner_entities": sum(len(item["mentions"]) for item in ner.values()),
+        "re_entities": sum(len(item["entities"]) for item in re_results.values()),
+        "factual_relations": sum(len(item["relations"]) for item in re_results.values()),
+        "er_entities": len(combined["entities"]),
+    }
+    report.save("running")
     write_jsonl(delta / "documents.jsonl", documents)
     write_checked(delta / "manifest.json", dict(base_generation=parent, upstream_recipe=run.fingerprint,
                   files_sha256={name: upstream.sha(delta / name)
@@ -190,13 +204,26 @@ class Report:
         self.stage = "preflight"
         self.stage_started = self.started
         self.save("running")
-        self.emit(self.stage, 0, 0)
+        self.last_progress = (0, self.started)
+        self.progress(self.stage, 0, 0, force=True)
 
     def enter(self, stage):
         self.finish_stage()
         self.stage = stage
         self.stage_started = perf_counter()
-        self.emit(stage, 0, 0)
+        self.last_progress = (0, self.stage_started)
+        self.progress(stage, 0, 0, force=True)
+
+    def progress(self, stage, finished, total, *, force=False):
+        now = perf_counter()
+        last_count, last_time = self.last_progress
+        percent_step = total > 0 and int(100 * finished / total) >= int(100 * last_count / total) + 5
+        if force or finished == total or now - last_time >= 10 or percent_step:
+            elapsed = self.values["stage_seconds"].get(stage, 0) + now - self.stage_started
+            rate = finished / elapsed if elapsed > 0 else 0.
+            eta = (total - finished) / rate if rate > 0 and total else 0.
+            self.emit(stage, finished, total, elapsed, eta)
+            self.last_progress = (finished, now)
 
     def finish_stage(self):
         seconds = self.values["stage_seconds"]
@@ -241,6 +268,7 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
             return result
 
         report = Report(folder / "progress.json", policy, emit)
+        stage = "preflight"
         try:
             current = load_checked(output / "CURRENT.json")
             target = publication.Target(**current["target"], allow_shared_neo4j=True)
@@ -259,41 +287,56 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
             if pending.exists() and load_checked(pending)["request"] != request:
                 raise ValueError("Resume the existing pending generation")
             parent_folder = output / "generations" / pinned["request"]
+            if not plan:
+                check_runtime(parent_folder, e5_model)
             payload = v2.saved_payload(parent_folder, pinned)
-            if payload["expected"]["nodes"]["RELEXDocument"] < BASELINE_DOCUMENTS:
+            expected = payload["expected"]
+            parent_document_count = expected["nodes"]["RELEXDocument"]
+            if parent_document_count < BASELINE_DOCUMENTS:
                 raise ValueError("Corpus130 baseline is missing")
             if not pinned_path.exists():
                 write_checked(pinned_path, pinned)
             stage_path = folder / "discovery.json"
             if not plan:
-                check_runtime(parent_folder, e5_model)
                 # Подтверждаем физическую цель до API или инференса.
                 with connect(target) as driver, driver.session(database=target.database) as session:
                     session.execute_read(publication.verify, payload)
+                del payload
+                payload_path = parent_folder / "payload.json"
+                if payload_path.is_file():
+                    report.values["parent_payload_bytes"] = payload_path.stat().st_size
+                report.values["process_rss_after_payload_release_bytes"] = psutil.Process().memory_info().rss
+                report.save("running")
                 previous_docs = load_checked(parent_folder / "source.json")["documents"]
                 report.enter("discovery")
                 client = client_factory()
                 with client.session:
                     discovery = discover(stage_path, previous_docs, config, client,
-                                         lambda n, total: emit("discovery", n, total))
+                                         lambda n, total: report.progress("discovery", n, total))
+                del previous_docs
                 docs = discovery["documents"]
                 report.values["metrics"] = discovery_metrics(discovery)
                 if docs:
                     model_config = upstream.configure(config["threads"])
                     model_config["workers"] = config["workers"]
+                    stage = "ner"
                     delta = prepare_delta(folder, pinned["generation"], docs, model_config, config["workers"], report)
+            else:
+                del payload
             discovery = load_checked(stage_path)
             metrics = discovery_metrics(discovery)
             report.values["metrics"] = metrics
             if metrics["documents_new"]:
+                stage = "embeddings"
+                report.enter("embeddings")
                 with connect(target) as driver:
                     verified = v2.run_graph(driver, target, output, v2.approved_config(), options,
                                             delta=delta, model=e5_model, progress=report.enter)
                 ending = load_checked(output / "CURRENT.json")
                 counts = verified["counts"]
             else:
-                ending, counts = pinned, payload["expected"]
-            if (counts["nodes"]["RELEXDocument"] != payload["expected"]["nodes"]["RELEXDocument"]
+                ending, counts = pinned, expected
+            if (counts["nodes"]["RELEXDocument"] != parent_document_count
                     + metrics["documents_new"] or counts["relationships"].get("SIMILAR_TO", 0)):
                 raise ValueError("Unexpected published graph counts")
             metrics.update(documents_total=counts["nodes"]["RELEXDocument"],
@@ -301,13 +344,23 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
                            relations_total=counts["relationships"].get("RELEX_REL", 0),
                            concepts_total=counts["nodes"].get("RELEXConcept", 0),
                            memberships_total=counts["relationships"].get("HAS_SHARED_CONCEPT", 0))
+            resource_path = output / "generations" / ending["request"] / "inputs.json"
+            if resource_path.is_file():
+                metadata = load_checked(resource_path)["metadata"]
+                runtime_metrics = metadata.get("delta_embedding_runtime_metrics", {})
+                report.values.update(runtime_metrics)
             report.values.update(metrics=metrics, generation=ending["generation"])
+            stage = "validation"
             report.save("complete")
             write_checked(result_path, report.values)
             return report.values
-        except (Exception, KeyboardInterrupt):
+        except (Exception, KeyboardInterrupt) as error:
             report.values["errors"] += 1
+            detail = safe_failure(error, stage)
+            report.values["failure"] = detail
             report.save("failed")
+            write_checked(folder / "failure.json", detail)
+            emit("failure", report.values["errors"], report.values["errors"])
             raise
 
 
@@ -317,8 +370,30 @@ def discovery_metrics(state):
     }
 
 
-def emit(stage, finished, total):
-    print(f"SCV2_PROGRESS {stage} {finished} {total}", flush=True)
+def safe_failure(error, stage):
+    failure = {
+        "stage": stage,
+        "exception_type": type(error).__name__,
+        "code": "increment_failed",
+    }
+    if isinstance(error, ResourceBudgetExceeded):
+        failure.update(
+            code="resource_budget",
+            rss_bytes=error.rss_bytes,
+            rss_limit_bytes=error.max_rss_bytes,
+            elapsed_seconds=round(error.elapsed_seconds, 3),
+            time_limit_seconds=error.max_seconds,
+        )
+    elif publication.is_memory_failure(error):
+        failure["code"] = "neo4j_memory"
+    elif isinstance(error, publication.AppendBudgetExceeded):
+        failure["code"] = "append_budget"
+    return failure
+
+
+def emit(stage, finished, total, elapsed=0., eta=0.):
+    rate = finished / elapsed if elapsed > 0 else 0.
+    print(f"SCV2_PROGRESS {stage} {finished} {total} {elapsed:.3f} {rate:.3f} {eta:.3f}", flush=True)
 
 
 def main():
@@ -355,9 +430,17 @@ def main():
         operation(args.job, config, options, connect=connect, e5_model=args.e5_model, emit=emit)
         return 0
     except (Exception, KeyboardInterrupt) as error:
-        code = ("neo4j_memory" if publication.is_memory_failure(error) else
-                "append_budget" if isinstance(error, publication.AppendBudgetExceeded) else "increment_failed")
-        print(f"SCV2_FAILURE {code}", flush=True)
+        try:
+            failure = load_checked(v2.OUTPUT / "increments" / args.job / "failure.json")
+        except (OSError, ValueError, KeyError, TypeError):
+            failure = safe_failure(error, "preflight")
+        fields = " ".join(
+            f"{key}={failure[key]}"
+            for key in ("code", "stage", "exception_type", "rss_bytes", "rss_limit_bytes",
+                        "elapsed_seconds", "time_limit_seconds")
+            if key in failure
+        )
+        print(f"SCV2_FAILURE {fields}", flush=True)
         return 1
 
 
