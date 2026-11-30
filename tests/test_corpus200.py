@@ -74,7 +74,8 @@ def test_atomic_corpus200_bootstrap_rejects_over_budget_before_write():
     assert store.writes == 0
 
 
-def test_corpus200_bootstrap_resumes_with_existing_catalog(tmp_path, monkeypatch):
+@pytest.mark.parametrize("staged", [False, True])
+def test_corpus200_bootstrap_resumes_with_existing_catalog(tmp_path, monkeypatch, staged):
     store = MemoryNeo4j()
     target = db.CORPUS200_TARGET
     output = tmp_path / "corpus200"
@@ -95,8 +96,22 @@ def test_corpus200_bootstrap_resumes_with_existing_catalog(tmp_path, monkeypatch
     def invoke():
         return v2.run_graph(store, target, output, config, options, delta=delta,
                             corpus200_order=[(key, doc["text_sha256"])
-                                             for key, doc in batch.source["documents"].items()])
+                                             for key, doc in batch.source["documents"].items()],
+                            phase="publish" if staged else None)
 
+    if staged:
+        order = [(key, doc["text_sha256"]) for key, doc in batch.source["documents"].items()]
+        with pytest.raises(ValueError, match="pending request"):
+            v2.run_graph(None, target, output, config, options, delta=delta, corpus200_order=order,
+                         phase="shared_concepts")
+        for phase in ("embeddings", "shared_concepts"):
+            v2.run_graph(store, target, output, config, options, delta=delta, corpus200_order=order, phase=phase)
+        with pytest.raises(FileNotFoundError, match="validation.json"):
+            invoke()
+        v2.run_graph(None, target, output, config, options, delta=delta, corpus200_order=order,
+                     phase="validation")
+        assert store.writes == 0
+        assert not (output / "CURRENT.json").exists()
     with monkeypatch.context() as patch:
         real_write = v2.write_checked
 

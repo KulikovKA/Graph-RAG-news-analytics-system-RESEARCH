@@ -77,7 +77,10 @@ def unit(values):
 
 
 def aligned_cosine(first, second):
-    a, b = unit(first), unit(second)
+    return unit_cosine(unit(first), unit(second))
+
+
+def unit_cosine(a, b):
     scores = np.sum(a * b, axis=-1)
     return np.where(np.all(a == b, axis=-1), 1., np.clip(scores, -1, 1))
 
@@ -198,6 +201,8 @@ class Catalog:
         self.by_members = {}
         self.by_entity = defaultdict(set)
         self.unit_sums = {}
+        self.unit_entities = {}
+        self.nested_neighbors = {}
         self.adjacency = defaultdict(set)
         self.events = []
         self.event_seconds = {}
@@ -217,6 +222,14 @@ class Catalog:
 
     def vectors(self, members):
         return np.asarray([self.entities[key].vectors for key in members])
+
+    def normalized_entity(self, key):
+        if key not in self.unit_entities:
+            self.unit_entities[key] = unit(self.entities[key].vectors)
+        return self.unit_entities[key]
+
+    def ec_scores(self, members, sums):
+        return unit_cosine(np.asarray([self.normalized_entity(key) for key in members]), unit(sums))
 
     def sums(self, members):
         return self.vectors(sorted(members)).sum(axis=0) if members else np.zeros((2, DIMENSION))
@@ -245,7 +258,7 @@ class Catalog:
             return result("MIN_MEMBERS_OR_DOCS")
         while True:
             try:
-                scores = aligned_cosine(self.vectors(current), sums)
+                scores = self.ec_scores(current, sums)
             except ValueError:
                 return result("INVALID_SUM")
             keep = (scores[:, 0] >= self.config.ec.name) & (scores[:, 1] >= self.config.ec.context)
@@ -286,17 +299,24 @@ class Catalog:
             raise ValueError("Membership changes require an atomic replacement")
         self.concepts[concept.concept_id] = concept
         self.versions[concept.concept_id] = concept.version
-        self.unit_sums[concept.concept_id] = unit(concept.sums)
+        if existing is None or existing.sums != concept.sums:
+            self.unit_sums[concept.concept_id] = unit(concept.sums)
         self.by_members[concept.members] = concept.concept_id
-        for key in concept.members:
-            self.by_entity[key].add(concept.concept_id)
+        if existing is None:
+            for key in concept.members:
+                for neighbor in self.by_entity[key]:
+                    self.nested_neighbors.pop(neighbor, None)
+                self.by_entity[key].add(concept.concept_id)
 
     def remove(self, concept_id):
         concept = self.concepts.pop(concept_id)
         del self.unit_sums[concept_id]
         del self.by_members[concept.members]
+        self.nested_neighbors.pop(concept_id, None)
         for key in concept.members:
             self.by_entity[key].remove(concept_id)
+            for neighbor in self.by_entity[key]:
+                self.nested_neighbors.pop(neighbor, None)
 
     def neighborhoods(self, seeds):
         groups = defaultdict(list)
@@ -347,8 +367,7 @@ class Catalog:
         changed = set(parents)
         for parent in parents:
             before = self.concepts[parent]
-            neighbors = set.union(*(self.by_entity[key] for key in before.members))
-            for other_id in sorted(neighbors - {parent}, key=lambda key: self.concepts[key].members):
+            for other_id in self.nested_with(before):
                 other = self.concepts[other_id].set_members
                 after = proposed.set_members if other_id in changed else other
                 if ((before.set_members < other and not proposed.set_members < after)
@@ -358,19 +377,41 @@ class Catalog:
                     return None
         return parents, proposed
 
+    def nested_with(self, concept):
+        if concept.concept_id not in self.nested_neighbors:
+            members = concept.set_members
+            neighbors = set.union(*(self.by_entity[key] for key in concept.members))
+            nested = [key for key in neighbors
+                      if members < self.concepts[key].set_members or self.concepts[key].set_members < members]
+            self.nested_neighbors[concept.concept_id] = tuple(sorted(nested, key=lambda key: self.concepts[key].members))
+        return self.nested_neighbors[concept.concept_id]
+
     def commit(self, replacement):
         parents, proposed = replacement
         for parent in parents:
             self.remove(parent)
         self.put(proposed)
 
-    def append(self, concept_id, entity_id):
+    def append_batch(self, concept_ids, entity_id):
+        # Один append меняет только текущий концепт и может удалить точный дубликат.
+        # Оценки остальных активных концептов в блоке сохраняют силу.
+        value = self.normalized_entity(entity_id)
+        for offset in range(0, len(concept_ids), 128):
+            active = [key for key in concept_ids[offset:offset + 128] if key in self.concepts]
+            if active:
+                scores = unit_cosine(value, np.asarray([self.unit_sums[key] for key in active]))
+                for key, score in zip(active, scores, strict=True):
+                    if key in self.concepts:
+                        self.append(key, entity_id, pre=score)
+
+    def append(self, concept_id, entity_id, *, pre=None):
         started = perf_counter()
         before = self.concepts[concept_id]
         if entity_id in before.set_members:
             return "NOOP"
         value = self.entities[entity_id].vectors
-        pre = aligned_cosine(value, before.sums)
+        if pre is None:
+            pre = unit_cosine(self.normalized_entity(entity_id), self.unit_sums[concept_id])
         details = dict(started=started, parent=before.key, entity_id=entity_id, pre_scores=pre.tolist())
         if not self.config.ec.passes(pre):
             self.event("append", reason="PRE_EC", **details)
@@ -378,12 +419,12 @@ class Catalog:
         members = tuple(sorted(before.set_members | {entity_id}))
         sums = np.asarray(before.sums) + value
         try:
-            scores = aligned_cosine(self.vectors(members), sums)
+            scores = self.ec_scores(members, sums)
         except ValueError:
             self.event("append", reason="INVALID_SUM", **details)
             return "INVALID_SUM"
         details.update(members=members, scores=scores.tolist())
-        if not all(self.config.ec.passes(row) for row in scores):
+        if not (np.all(scores[:, 0] >= self.config.ec.name) and np.all(scores[:, 1] >= self.config.ec.context)):
             self.event("append", reason="POST_EC", **details)
             return "POST_EC"
         trial = ECResult("PASS", members, sums, scores, [], ())
@@ -400,38 +441,46 @@ class Catalog:
         return "PASS"
 
     def enqueue(self, concept, others):
-        if not others:
-            return
+        for offset in range(0, len(others), 128):
+            self.enqueue_block(concept, others[offset:offset + 128])
+
+    def enqueue_block(self, concept, others):
         a_unit = self.unit_sums[concept.concept_id]
         b_unit = np.asarray([self.unit_sums[other.concept_id] for other in others])
-        scores = np.where(np.all(a_unit == b_unit, axis=-1), 1.,
-                          np.clip(np.sum(a_unit * b_unit, axis=-1), -1, 1))
+        scores = unit_cosine(a_unit, b_unit)
+        passes = (scores[:, 0] >= self.config.cc.name) & (scores[:, 1] >= self.config.cc.context)
         scored = []
-        for index, (other, score) in enumerate(zip(others, scores, strict=True)):
-            a, b = concept.set_members, other.set_members
+        partial = 0
+        a = concept.set_members
+        for index, other in enumerate(others):
+            b = other.set_members
             if a < b or b < a:
-                self.cc_counts["nested"] += 1
                 continue
-            if self.cc_histogram is not None:
-                scored.append(index)
-            intersection = len(a & b)
-            kind = "partial" if intersection else "disjoint"
-            self.cc_counts[kind] += 1
-            name_ok = score[0] >= self.config.cc.name
-            context_ok = score[1] >= self.config.cc.context
-            self.cc_counts["name_pass"] += int(name_ok)
-            self.cc_counts["context_pass"] += int(context_ok)
-            if not (name_ok and context_ok):
-                self.cc_counts["threshold_reject"] += 1
+            scored.append(index)
+            disjoint = a.isdisjoint(b)
+            partial += not disjoint
+            if not passes[index]:
                 continue
-            self.cc_counts["eligible"] += 1
+            intersection = 0 if disjoint else len(a & b)
             first, second = sorted((concept, other), key=lambda row: row.members)
             priority = -Fraction(intersection, len(a) + len(b) - intersection)
             heappush(self.queue, (priority, (first.members, second.members),
-                                  first.key, second.key, tuple(score.tolist())))
+                                  first.key, second.key, tuple(scores[index].tolist())))
+        if len(others) != len(scored):
+            self.cc_counts["nested"] += len(others) - len(scored)
         if scored:
-            for channel, values in enumerate(scores[scored].T):
-                self.cc_histogram[channel] += np.histogram(values, bins=COSINE_BINS)[0]
+            eligible = int(np.count_nonzero(passes[scored]))
+            # Counter сохраняет прежнюю схему: partial/disjoint и исходы появляются при первом событии.
+            for key, count in (("partial", partial), ("disjoint", len(scored) - partial),
+                               ("eligible", eligible), ("threshold_reject", len(scored) - eligible)):
+                if count:
+                    self.cc_counts[key] += count
+            for channel, (key, threshold) in enumerate((("name_pass", self.config.cc.name),
+                                                         ("context_pass", self.config.cc.context))):
+                values = scores[scored, channel]
+                self.cc_counts[key] += int(np.count_nonzero(values >= threshold))
+                if self.cc_histogram is not None:
+                    self.cc_histogram[channel] += np.histogram(values, bins=COSINE_BINS)[0]
 
     def prepare_cc(self, progress=iter, check=lambda: None):
         ordered = sorted(self.concepts)
@@ -490,15 +539,18 @@ class Catalog:
             return True
         return False
 
-    def snapshot(self):
+    def snapshot(self, *, active_queue_only=False):
         def pack(entry):
             priority, members, a, b, scores = entry
             return str(priority), members, a, b, scores
 
+        queue = self.queue
+        if active_queue_only:
+            queue = [entry for entry in queue if self.active(entry[2]) and self.active(entry[3])]
         return dict(concepts=[self.concepts[key].record() for key in sorted(self.concepts)],
                     versions=dict(self.versions),
                     edges=[(a, b) for a in sorted(self.adjacency) for b in sorted(self.adjacency[a]) if a < b],
-                    events=self.events, cc_counts=dict(self.cc_counts), queue=[pack(e) for e in sorted(self.queue)],
+                    events=self.events, cc_counts=dict(self.cc_counts), queue=[pack(e) for e in sorted(queue)],
                     nesting_rejected=[(pack(e), keys) for e, keys in sorted(self.nesting_rejected)],
                     cc_histogram=self.cc_histogram.tolist() if self.cc_histogram is not None else None)
 

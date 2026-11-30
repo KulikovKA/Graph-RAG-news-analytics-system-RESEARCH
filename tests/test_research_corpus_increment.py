@@ -127,6 +127,47 @@ def test_empty_operation_has_no_model_or_publish_and_replays(pipeline, monkeypat
     assert len(calls) == 1
 
 
+def test_staged_empty_replay_and_corrupt_discovery(pipeline, monkeypatch):
+    graph, store, _ = pipeline
+    expected = {"nodes": {"RELEXDocument": 1}, "relationships": {}}
+    monkeypatch.setattr(neo, "verify", lambda *_: {"counts": expected})
+    monkeypatch.setattr(v2, "saved_payload", lambda *_, **_kwargs: {"expected": expected})
+    calls = []
+
+    def get(*args):
+        calls.append(args)
+        return {"results": [], "meta": {"next_cursor": None}}
+
+    monkeypatch.setattr(increment, "OpenAlexClient", lambda: SimpleNamespace(get=get, session=nullcontext()))
+    monkeypatch.setattr(increment.upstream, "configure", lambda *_: pytest.fail("Inference not expected"))
+    monkeypatch.setattr(v2, "run_graph", lambda *_: pytest.fail("Graph write not expected"))
+    job = "e" * 64
+    config = increment.settings(1, ["T42"])
+    before = (graph / "CURRENT.json").read_bytes()
+
+    def invoke(phase):
+        increment.staged_operation(job, config, {"threads": 2}, phase, connect=lambda _: store,
+                                   e5_model=None, emit=lambda *_: None)
+
+    with pytest.raises(ValueError, match="phases are incomplete"):
+        invoke("ner")
+    invoke("discovery")
+    invoke("discovery")
+    discovery = graph / "increments" / job / "discovery.json"
+    original = discovery.read_bytes()
+    write_checked(discovery, load_checked(discovery) | {"duplicates": 1})
+    with pytest.raises(ValueError, match="Discovery checkpoint changed"):
+        invoke("ner")
+    discovery.write_bytes(original)
+    for phase in increment.PHASES[1:]:
+        invoke(phase)
+    invoke("publish")
+    result = load_checked(discovery.with_name("result.json"))
+    assert result["generation"] == "parent" and result["metrics"]["documents_new"] == 0
+    assert len(calls) == 1
+    assert (graph / "CURRENT.json").read_bytes() == before and not store.writes
+
+
 def test_operation_replays_after_commit_before_completion_record(pipeline, monkeypatch):
     graph, store, target = pipeline
     job = "b" * 64

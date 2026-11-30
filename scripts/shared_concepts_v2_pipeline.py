@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
 from importlib.metadata import version
-from itertools import chain
+from itertools import chain, islice
 from pathlib import Path
 import json
 import os
@@ -29,6 +29,7 @@ from cgraph.shared_concepts_v2 import (
     Catalog, DIMENSION, EE, Entity, MODEL, WINDOW, aligned_cosine, canonical, digest, nesting_pairs, unit,
 )
 from relex_experiment import MemorySampler
+from scv2_source_compat import compatible_source
 
 ROOT = previous.ROOT
 REVISION = previous.REVISION
@@ -262,7 +263,8 @@ def ee_edges(entities, incoming, check=lambda: None, block=128):
                         name_pass=0, context_pass=0, documents_with_raw_neighbors=0,
                         entities_with_raw_neighbors=0, raw_document_pairs=0, guarded_document_pairs=0)
     profiles = [entities[key].profile for key in ordered]
-    docs = np.asarray([row["document_id"] for row in profiles])
+    document_ids = {name: index for index, name in enumerate(sorted({e.document_id for e in entities.values()}))}
+    docs = np.asarray([document_ids[entities[key].document_id] for key in ordered])
     vectors = unit([entities[key].vectors for key in ordered])
     indices = np.arange(len(ordered))
     is_new = np.asarray([key in incoming for key in ordered])
@@ -275,8 +277,10 @@ def ee_edges(entities, incoming, check=lambda: None, block=128):
         check()
         i = rows[start:start + block]
         allowed = (docs[i, None] != docs) & ((i[:, None] < indices) | ~is_new)
-        name = np.clip(vectors[i, 0] @ vectors[:, 0].T, -1, 1)
-        context = np.clip(vectors[i, 1] @ vectors[:, 1].T, -1, 1)
+        name = vectors[i, 0] @ vectors[:, 0].T
+        context = vectors[i, 1] @ vectors[:, 1].T
+        np.clip(name, -1, 1, out=name)
+        np.clip(context, -1, 1, out=context)
         passed_name = allowed & (name >= EE[0])
         passed_context = allowed & (context >= EE[1])
         left, right = np.nonzero(passed_name & passed_context)
@@ -363,20 +367,66 @@ def source_identity():
 def load_checked(path):
     data = read(path)
     checksum = data.pop("checksum")
-    if checksum != digest(data):
+    if checksum != artifact_digest(data):
         raise ValueError(f"Corrupt checkpoint: {path}")
     return data
 
 
+def artifact_chunks(data):
+    """Канонический JSON с ограниченным буфером для длинной истории каталога."""
+    events = data.get("events", ())
+    state = data.get("state", {})
+    state_events = state.get("events", ()) if isinstance(state, dict) else ()
+    if not any(isinstance(rows, (list, tuple)) and len(rows) > 2048 for rows in (events, state_events)):
+        yield canonical(data).encode("utf-8")
+        return
+    yield b"{"
+    for index, key in enumerate(sorted(data)):
+        if index:
+            yield b","
+        yield canonical(key).encode("utf-8") + b":"
+        value = data[key]
+        if key == "state" and isinstance(value, dict):
+            yield from artifact_chunks(value)
+        elif ((key == "events" and isinstance(value, (list, tuple))
+               or key == "event_seconds" and isinstance(value, dict)) and len(value) > 2048):
+            mapping = key == "event_seconds"
+            yield b"{" if mapping else b"["
+            values = iter(sorted(value)) if mapping else iter(value)
+            for offset in range(0, len(value), 2048):
+                group = list(islice(values, 2048))
+                if offset:
+                    yield b","
+                part = {item: value[item] for item in group} if mapping else group
+                yield canonical(part)[1:-1].encode("utf-8")
+            yield b"}" if mapping else b"]"
+        else:
+            yield canonical(value).encode("utf-8")
+    yield b"}"
+
+
+def artifact_digest(data):
+    checksum = sha256()
+    for chunk in artifact_chunks(data):
+        checksum.update(chunk)
+    return checksum.hexdigest()
+
+
 def write_checked(path, data):
-    payload = canonical(data).encode("utf-8")
-    checksum = sha256(payload).hexdigest()
+    checksum = sha256()
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("wb") as stream:
-        stream.write(memoryview(payload)[:-1])
+        chunks = iter(artifact_chunks(data))
+        tail = next(chunks)
+        for chunk in chunks:
+            checksum.update(tail)
+            stream.write(tail)
+            tail = chunk
+        checksum.update(tail)
+        stream.write(memoryview(tail)[:-1])
         if data:
             stream.write(b",")
-        stream.write(f'"checksum":"{checksum}"}}\n'.encode("ascii"))
+        stream.write(f'"checksum":"{checksum.hexdigest()}"}}\n'.encode("ascii"))
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(tmp, path)
@@ -386,6 +436,56 @@ def write_checked(path, data):
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+class CheckpointHistory:
+    """Неизменяемые сегменты истории, закреплённые атомарным checkpoint."""
+
+    def __init__(self, path, fingerprint):
+        self.directory = path.parent
+        self.fingerprint = fingerprint
+        self.segments = []
+        self.count = 0
+
+    def restore(self, saved):
+        if "history" not in saved:
+            return
+        manifest = saved["history"]
+        events, seconds = [], {}
+        for checksum in manifest["segments"]:
+            if len(checksum) != 64 or any(c not in "0123456789abcdef" for c in checksum):
+                raise ValueError("Invalid history segment identity")
+            segment = load_checked(self.directory / f"events-{len(events):x}.json")
+            if (digest(segment) != checksum or segment["fingerprint"] != self.fingerprint
+                    or segment["start"] != len(events) or not segment["events"]):
+                raise ValueError("Invalid history segment")
+            start = len(events)
+            for index, event in enumerate(segment["events"], start):
+                if event["event_id"] != index:
+                    raise ValueError("Noncontiguous history events")
+            if not segment["event_seconds"].keys() <= {str(i) for i in range(start, index + 1)}:
+                raise ValueError("Invalid history timing index")
+            events.extend(segment["events"])
+            seconds.update(segment["event_seconds"])
+        if len(events) != manifest["count"]:
+            raise ValueError("Invalid history length")
+        self.segments = list(manifest["segments"])
+        self.count = len(events)
+        saved["catalog"]["events"] = events
+        saved["event_seconds"] = seconds
+
+    def save(self, catalog):
+        for start in range(self.count, len(catalog.events), 2048):
+            events = catalog.events[start:start + 2048]
+            times = {key: catalog.event_seconds[key] for i in range(start, start + len(events))
+                     if (key := str(i)) in catalog.event_seconds}
+            segment = dict(fingerprint=self.fingerprint, start=start, events=events, event_seconds=times)
+            checksum = digest(segment)
+            path = self.directory / f"events-{start:x}.json"
+            write_checked(path, segment)
+            self.segments.append(checksum)
+        self.count = len(catalog.events)
+        return dict(segments=self.segments, count=self.count)
 
 
 def historical_cases(catalog):
@@ -433,7 +533,8 @@ def historical_cases(catalog):
 
 
 def run_catalog(entities, config, namespace, output, *, metadata, base=None, regression=False,
-                threads=4, max_seconds=1800, max_rss=2 * 1024**3, checkpoint_every=100, ee_cache=None):
+                threads=4, max_seconds=1800, max_rss=2 * 1024**3, checkpoint_every=100, ee_cache=None,
+                checkpoint_dir=None):
     """Публикует целое файловое поколение, продолжает незавершённые расчёты по fingerprint."""
     if min(threads, max_seconds, max_rss, checkpoint_every) <= 0:
         raise ValueError("Resource limits must be positive")
@@ -445,11 +546,11 @@ def run_catalog(entities, config, namespace, output, *, metadata, base=None, reg
         started = perf_counter()
         check = ResourceBudget(sampler, started, max_seconds, max_rss).check
         return _run(entities, config, namespace, output, metadata, base, regression, checkpoint_every,
-                    check, sampler, started, threads, max_seconds, max_rss, ee_cache)
+                    check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir)
 
 
 def _run(entities, config, namespace, output, metadata, base, regression, checkpoint_every,
-         check, sampler, started, threads, max_seconds, max_rss, ee_cache):
+         check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir):
     started_at = datetime.now(timezone.utc).isoformat()
     catalog = Catalog(entities, config, namespace, digest(metadata["recipe"]))
     source = source_identity()
@@ -464,7 +565,7 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
                     model=MODEL, window=WINDOW, ee=dict(name=EE[0], context=EE[1]),
                     ee_blas_threads=threads,
                     namespace=namespace, source=source, input=metadata, profiles=digest(fingerprints),
-                    parent=[base["generation"], digest(base["state"])] if base is not None else None,
+                    parent=[base["generation"], artifact_digest(base["state"])] if base is not None else None,
                     ee_regression=regression)
     if base is not None:
         before = base["identity"]
@@ -473,7 +574,8 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
             and metadata.get("research_graph") == before["input"].get("research_graph") == RESEARCH_GRAPH_NAMESPACE
         )
         if (before["namespace"] != namespace or before["config"] != config.to_dict()
-                or before["input"]["recipe"] != metadata["recipe"] or before["source"] != source
+                or before["input"]["recipe"] != metadata["recipe"]
+                or not compatible_source(before["source"], source, same_research_graph)
                 or (before["input"].get("corpus") == "Corpus100" and not same_research_graph)):
             raise ValueError("Base catalog namespace, configuration, recipe or implementation mismatch")
         if any(fingerprints.get(key) != value for key, value in base["fingerprints"].items()):
@@ -490,6 +592,10 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
             if sha(output / filename) != artifact[key]:
                 raise ValueError(f"Invalid completed generation component: {filename}")
         return artifact
+    if checkpoint_dir is not None and not checkpoint.exists():
+        checkpoint = Path(checkpoint_dir) / digest([str(output.resolve()), fingerprint]) / checkpoint.name
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    history = CheckpointHistory(checkpoint, fingerprint)
     edges_path = output / "ee.json"
     if edges_path.exists():
         ee = load_checked(edges_path)
@@ -523,6 +629,7 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
         saved = load_checked(checkpoint)
         if saved["fingerprint"] != fingerprint:
             raise ValueError("Catalog checkpoint belongs to a different generation")
+        history.restore(saved)
         catalog.restore(saved["catalog"])
         catalog.event_seconds = dict(saved["event_seconds"])
         attempts = saved["attempts"]
@@ -541,9 +648,7 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
             concept_ids = sorted(catalog.concepts)
             for key in tqdm(sorted(catalog.entities.keys() - base["fingerprints"].keys()), desc="Append", unit="entity"):
                 check()
-                for concept_id in concept_ids:
-                    if concept_id in catalog.concepts:
-                        catalog.append(concept_id, key)
+                catalog.append_batch(concept_ids, key)
         if base is None or pairs:
             catalog.initialize({key for pair in pairs for key in pair} if base is not None else catalog.entities,
                                partial(tqdm, desc="Initialize EC", unit="group"), check)
@@ -562,8 +667,10 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
                 catalog.retry_nesting()
 
     def save():
-        write_checked(checkpoint, dict(fingerprint=fingerprint, catalog=catalog.snapshot(), attempts=attempts,
-                                       event_seconds=catalog.event_seconds,
+        state = catalog.snapshot(active_queue_only=True)
+        del state["events"]
+        write_checked(checkpoint, dict(fingerprint=fingerprint, catalog=state, attempts=attempts,
+                                       history=history.save(catalog),
                                        started_at=started_at,
                                        seconds=prior_seconds + perf_counter() - started,
                                        peak_rss_bytes=max(prior_peak, sampler.peak)))

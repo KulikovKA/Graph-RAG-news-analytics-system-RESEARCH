@@ -3,6 +3,7 @@
 
 from argparse import ArgumentParser
 from importlib.metadata import version
+import os
 from pathlib import Path
 import re
 import runpy
@@ -25,6 +26,7 @@ from corpus_graph_v2_inputs import (
     runtime_vector_recipe,
 )
 from run_shared_concepts_v2 import limits, resource_options
+from scv2_source_compat import compatible_source
 from shared_concepts_v2_pipeline import load_checked, source_identity, write_checked
 
 
@@ -34,6 +36,7 @@ CORPUS200_MANIFEST = upstream.ROOT / "config/corpus200_manifest.json"
 CORPUS200_DOCUMENTS = upstream.ROOT / "data/corpus200/documents.jsonl"
 TOPIC_ID = re.compile(r"T[0-9]{1,15}")
 JOB_ID = re.compile(r"[a-f0-9]{64}")
+PHASES = ("discovery", "ner", "re", "er", "embeddings", "shared_concepts", "validation", "publish")
 PAGE_SIZE = 50
 SEARCH_PROFILE = upstream.ROOT / "config/shared_concepts_v2_search.json"
 E5 = upstream.ROOT.parent / "embedding-models/intfloat__e5-small-v2"
@@ -128,14 +131,15 @@ class Extraction(upstream.Run):
 
     def stage(self, name, finished, total, recovered, previous, start, errors=0):
         super().stage(name, finished, total, recovered, previous, start, errors)
-        self.report.progress(name, finished, total)
+        if self.report.stage == name:
+            self.report.progress(name, finished, total)
 
     def error(self, stage, unit, message):
         super().error(stage, unit, "document_worker_failed")
         self.report.values["errors"] += 1
 
 
-def prepare_delta(folder, parent, documents, config, workers, report):
+def prepare_delta(folder, parent, documents, config, workers, report, *, phase=None):
     delta = folder / "delta"
     if (delta / "manifest.json").is_file():
         if delta_identity(delta)["base_generation"] != parent:
@@ -144,12 +148,21 @@ def prepare_delta(folder, parent, documents, config, workers, report):
     delta.mkdir(exist_ok=True)
     with upstream.MemorySampler() as memory:
         run = Extraction(folder / "extraction", config, memory, report)
-        report.enter("ner")
+        if phase in (None, "ner"):
+            report.enter("ner")
         ner = run.documents("ner", documents, upstream.inference.ner_worker, MODEL_PATHS, ("ner",),
-                            workers=workers)
-        report.enter("re")
+                            workers=workers, allow_inference=phase in (None, "ner"))
+        if phase == "ner":
+            report.values["model_peak_rss_bytes"] = max(report.values.get("model_peak_rss_bytes", 0), memory.peak)
+            return None
+        if phase in (None, "re"):
+            report.enter("re")
         re_results = run.documents("re", documents, upstream.inference.re_worker, MODEL_PATHS,
-                                   ("re", "re_common"), ner, workers=workers)
+                                   ("re", "re_common"), ner, workers=workers,
+                                   allow_inference=phase in (None, "re"))
+        if phase == "re":
+            report.values["model_peak_rss_bytes"] = max(report.values.get("model_peak_rss_bytes", 0), memory.peak)
+            return None
 
         combined = dict(entities={}, mapping={}, relations=[])
         report.enter("er")
@@ -180,7 +193,7 @@ def prepare_delta(folder, parent, documents, config, workers, report):
 
     path = delta / "entity_resolution.json"
     upstream.checkpoint(path, dict(stage="entity_resolution", recipe=run.fingerprint), combined, 0)
-    report.values["model_peak_rss_bytes"] = memory.peak
+    report.values["model_peak_rss_bytes"] = max(report.values.get("model_peak_rss_bytes", 0), memory.peak)
     report.values["metrics"] = report.values.get("metrics", {}) | {
         "ner_entities": sum(len(item["mentions"]) for item in ner.values()),
         "re_entities": sum(len(item["entities"]) for item in re_results.values()),
@@ -247,10 +260,12 @@ def check_models(e5_model):
     v2.approved_config()
 
 
-def check_runtime(parent_folder, e5_model):
+def check_runtime(parent_folder, e5_model, *, catalog=None):
     sealed = load_checked(parent_folder / "inputs.json")
-    catalog = load_checked(parent_folder / "catalog" / "catalog.json")
-    if catalog["identity"]["source"] != source_identity():
+    if catalog is None:
+        catalog = load_checked(parent_folder / "catalog" / "catalog.json")
+    if not compatible_source(catalog["identity"]["source"], source_identity(),
+                             catalog["identity"]["namespace"] == v2.RESEARCH_CATALOG_NAMESPACE):
         raise ValueError("Runtime differs from the published catalog")
     check_delta_recipe(sealed["metadata"]["recipe"], runtime_vector_recipe())
     check_models(e5_model)
@@ -372,6 +387,155 @@ def discovery_metrics(state):
     return {name: state[name] for name in ("pages", "found", "duplicates", "skipped")} | {
         "documents_new": len(state["documents"]),
     }
+
+
+def staged_operation(job, config, options, phase, *, connect, e5_model, emit):
+    if not JOB_ID.fullmatch(job) or phase not in PHASES:
+        raise ValueError("Invalid execution phase or identifier")
+    output = CORPUS200_OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
+    batch = config.get("batch")
+    target = publication.CORPUS200_TARGET
+    policy = config | dict(resource_limits=options, approved_sha256=upstream.sha(v2.APPROVED))
+    if batch:
+        policy["manifest_sha256"] = upstream.sha(CORPUS200_MANIFEST)
+    else:
+        policy["search_sha256"] = upstream.sha(SEARCH_PROFILE)
+    with FileLock(output / ".increment.lock", timeout=0):
+        folder = output / "increments" / job
+        folder.mkdir(parents=True, exist_ok=True)
+        result_path = folder / "result.json"
+        if result_path.exists():
+            saved = load_checked(result_path)
+            if saved["configuration"] != policy or saved["status"] != "complete":
+                raise ValueError("Completed run configuration differs")
+            return
+        report = Report(folder / "progress.json", policy, emit)
+        report.enter(phase)
+        try:
+            context_path = folder / "stages.json"
+            context = load_checked(context_path) if context_path.exists() else None
+            completed = context["completed"] if context else []
+            index = PHASES.index(phase)
+            if completed != list(PHASES[:len(completed)]) or len(completed) < index:
+                raise ValueError("Previous increment phases are incomplete")
+            if index < len(completed):
+                report.save("running")
+                return
+            marker_path = output / "CURRENT.json"
+            current = load_checked(marker_path) if marker_path.exists() else None
+            if current and current["target"] != target.record():
+                raise ValueError("Invalid Corpus200 target")
+            pending_path = output / "PENDING.json"
+            pending = load_checked(pending_path) if pending_path.exists() else None
+            delta = folder / "delta"
+            plan = delta_identity(delta) if (delta / "manifest.json").exists() else None
+            request = v2.graph_request(target, plan) if plan else None
+            if pending and pending["request"] != request:
+                raise ValueError("Resume the existing pending generation")
+            discovery_path = folder / "discovery.json"
+            if context is None:
+                parent_path = folder / "staged-parent.json"
+                if parent_path.exists():
+                    if load_checked(parent_path) != {"current": current}:
+                        raise ValueError("Pinned parent is no longer current")
+                else:
+                    if (folder / "parent.json").exists() or plan:
+                        raise ValueError("Resume the monolithic run before switching to phases")
+                    write_checked(parent_path, {"current": current})
+                parent_folder = output / "generations" / current["request"] if current else None
+                with connect(target) as driver, driver.session(database=target.database) as session:
+                    if current:
+                        parent_payload = v2.saved_payload(
+                            parent_folder, current,
+                            catalog_check=lambda catalog: check_runtime(parent_folder, e5_model, catalog=catalog))
+                        counts = session.execute_read(publication.verify, parent_payload)["counts"]
+                        del parent_payload
+                    else:
+                        counts = session.execute_read(publication.isolated)
+                        if any(counts.values()):
+                            raise ValueError("Unexpected Corpus200 Neo4j baseline")
+                lower = counts["nodes"].get("RELEXDocument", 0)
+                if batch and lower != 50 * (batch - 1) or not batch and lower < BASELINE_DOCUMENTS:
+                    raise ValueError("Unexpected published document count")
+                if not current:
+                    check_models(e5_model)
+                if batch:
+                    documents = corpus200_documents()[lower:lower + 50]
+                    write_checked(discovery_path, dict(documents=documents, pages=0, found=50, duplicates=0, skipped=0))
+                else:
+                    previous = load_checked(parent_folder / "source.json")["documents"]
+                    client = OpenAlexClient()
+                    with client.session:
+                        discover(discovery_path, previous, config, client,
+                                 lambda n, total: report.progress("discovery", n, total))
+                context = dict(parent=current, counts=counts, completed=completed,
+                               discovery_sha256=upstream.sha(discovery_path))
+            else:
+                if context["parent"] != current and not (
+                        phase == "publish" and current and request == current["request"]):
+                    raise ValueError("Pinned parent is no longer current")
+                if upstream.sha(discovery_path) != context["discovery_sha256"]:
+                    raise ValueError("Discovery checkpoint changed")
+            discovery = load_checked(discovery_path)
+            docs = discovery["documents"]
+            metrics = discovery_metrics(discovery)
+            report.values["metrics"] = report.values.get("metrics", {}) | metrics
+            parent = context["parent"]
+            if docs and phase in ("ner", "re", "er"):
+                model_config = upstream.configure(options["threads"])
+                model_config["workers"] = config["workers"]
+                prepare_delta(folder, parent and parent["generation"], docs, model_config,
+                              config["workers"], report, phase=phase)
+            counts = context["counts"]
+            if docs and phase in PHASES[4:]:
+                if not plan:
+                    raise ValueError("ER delta is incomplete")
+                upper = counts["nodes"].get("RELEXDocument", 0) + len(docs)
+                order = ([(doc["document_id"], doc["text_sha256"]) for doc in corpus200_documents()[:upper]]
+                         if batch else None)
+                checkpoint_dir = os.environ.get("SCV2_CHECKPOINT_DIR")
+                if phase in ("embeddings", "publish"):
+                    with connect(target) as driver:
+                        verified = v2.run_graph(driver, target, output, v2.approved_config(), options,
+                                                delta=delta, model=e5_model, phase=phase,
+                                                corpus200_order=order, publish_progress=report.progress,
+                                                checkpoint_dir=checkpoint_dir)
+                else:
+                    verified = v2.run_graph(None, target, output, v2.approved_config(), options,
+                                            delta=delta, phase=phase, corpus200_order=order,
+                                            checkpoint_dir=checkpoint_dir)
+                if phase in ("validation", "publish"):
+                    counts = verified["counts"]
+                    if (counts["nodes"].get("RELEXDocument", 0) != upper
+                            or counts["relationships"].get("SIMILAR_TO", 0)):
+                        raise ValueError("Unexpected validated graph counts")
+            report.progress(phase, 1, 1)
+            if phase == "publish":
+                ending = load_checked(marker_path) if docs else parent
+                metrics.update(documents_total=counts["nodes"]["RELEXDocument"],
+                               entities_total=counts["nodes"].get("RELEXEntity", 0),
+                               relations_total=counts["relationships"].get("RELEX_REL", 0),
+                               concepts_total=counts["nodes"].get("RELEXConcept", 0),
+                               memberships_total=counts["relationships"].get("HAS_SHARED_CONCEPT", 0))
+                if docs:
+                    seal = load_checked(output / "generations" / ending["request"] / "inputs.json")
+                    report.values.update(seal["metadata"].get("delta_embedding_runtime_metrics", {}))
+                report.values.update(generation=ending["generation"], metrics=report.values["metrics"] | metrics)
+                report.values.pop("failure", None)
+                report.save("complete")
+                write_checked(result_path, report.values)
+            else:
+                report.save("running")
+                completed.append(phase)
+                write_checked(context_path, context)
+        except (Exception, KeyboardInterrupt) as error:
+            detail = safe_failure(error, phase)
+            report.values["errors"] += 1
+            report.values["failure"] = detail
+            report.save("failed")
+            write_checked(folder / "failure.json", detail)
+            raise
 
 
 def corpus200_documents():
@@ -504,8 +668,8 @@ def preflight(connect, e5_model):
             if current["target"] != target.record():
                 raise ValueError("Invalid Corpus200 target")
             parent = CORPUS200_OUTPUT / "generations" / current["request"]
-            check_runtime(parent, e5_model)
-            payload = v2.saved_payload(parent, current)
+            payload = v2.saved_payload(
+                parent, current, catalog_check=lambda catalog: check_runtime(parent, e5_model, catalog=catalog))
             actual = session.execute_read(publication.verify, payload)["counts"]
         else:
             check_models(e5_model)
@@ -515,6 +679,15 @@ def preflight(connect, e5_model):
     print(f"PASS documents={actual['nodes'].get('RELEXDocument', 0)}", flush=True)
 
 
+def run_phase(args, config, options, connect):
+    with upstream.MemorySampler() as sampler:
+        try:
+            staged_operation(args.job, config, options, args.phase, connect=connect,
+                             e5_model=args.e5_model, emit=emit)
+        finally:
+            print(f"SCV2_RSS {args.phase} {sampler.peak}", flush=True)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--job", help="Стабильный SHA-256 ключ запуска")
@@ -522,6 +695,7 @@ def main():
     parser.add_argument("--corpus200-batch", type=int, choices=range(1, 5))
     parser.add_argument("--topics", nargs="+")
     parser.add_argument("--preflight", action="store_true", help="Сверка снимка, окружения и Neo4j без записи")
+    parser.add_argument("--phase", choices=PHASES)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--max-pages", type=int, default=20)
     parser.add_argument("--docker", action="store_true")
@@ -545,17 +719,25 @@ def main():
         if args.corpus200_batch:
             if not args.docker or args.count is not None or args.topics is not None or not 1 <= args.workers <= 2:
                 raise ValueError("Corpus200 runs only with the shared Docker service and frozen inputs")
-            corpus200_operation(args.job, args.corpus200_batch, args.workers, options,
-                                connect=connect, e5_model=args.e5_model, emit=emit)
+            if args.phase:
+                run_phase(args, dict(batch=args.corpus200_batch, count=50, workers=args.workers), options, connect)
+            else:
+                corpus200_operation(args.job, args.corpus200_batch, args.workers, options,
+                                    connect=connect, e5_model=args.e5_model, emit=emit)
             return 0
         config = settings(args.count, args.topics, args.workers, args.threads, args.max_pages)
-        operation(args.job, config, options, connect=connect, e5_model=args.e5_model, emit=emit)
+        if args.phase:
+            run_phase(args, config, options, connect)
+        else:
+            operation(args.job, config, options, connect=connect, e5_model=args.e5_model, emit=emit)
         return 0
     except (Exception, KeyboardInterrupt) as error:
         try:
+            if not args.job or not JOB_ID.fullmatch(args.job):
+                raise ValueError("Invalid execution identifier")
             failure = load_checked(CORPUS200_OUTPUT / "increments" / args.job / "failure.json")
         except (OSError, ValueError, KeyError, TypeError):
-            failure = safe_failure(error, "preflight")
+            failure = safe_failure(error, args.phase or "preflight")
         fields = " ".join(
             f"{key}={failure[key]}"
             for key in ("code", "stage", "exception_type", "rss_bytes", "rss_limit_bytes",

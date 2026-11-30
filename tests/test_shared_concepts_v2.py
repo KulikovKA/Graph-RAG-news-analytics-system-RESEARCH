@@ -389,6 +389,48 @@ def test_interrupted_merge_resumes_without_repeating_attempts(tmp_path, monkeypa
     assert reference["memberships_sha256"] == resumed["memberships_sha256"]
 
 
+def test_segment_commit_is_anchored_by_checkpoint(tmp_path):
+    history = pipeline.CheckpointHistory(tmp_path / "checkpoint.json", "fingerprint")
+    catalog = Catalog([entity("a")], config(), "test")
+    catalog.event("first")
+    first = pipeline.canonical(history.save(catalog))
+    catalog.event("uncommitted")
+    history.save(catalog)
+    restored = pipeline.CheckpointHistory(tmp_path / "checkpoint.json", "fingerprint")
+    state = {"catalog": {}, "history": json.loads(first)}
+    restored.restore(state)
+    assert state["catalog"]["events"] == [{"event_id": 0, "operation": "first"}]
+    original = restored.directory / "events-0.json"
+    segment = pipeline.load_checked(original)
+    segment["events"][0]["operation"] = "altered"
+    pipeline.write_checked(original, segment)
+    with pytest.raises(ValueError, match="Invalid history segment"):
+        restored.restore(state)
+
+
+def test_only_pinned_source_transition_is_compatible():
+    from scv2_source_compat import LEGACY, OPTIMIZED, compatible_source
+
+    active = pipeline.source_identity()
+    assert OPTIMIZED.items() <= active["code_sha256"].items()
+    old = active | {"code_sha256": active["code_sha256"] | LEGACY}
+    assert compatible_source(old, active, True)
+    assert not compatible_source(old, active, False)
+    assert not compatible_source(old | {"python": "0"}, active, True)
+    assert not compatible_source(old, active | {"code_sha256": active["code_sha256"] |
+                                              {"shared_concepts_v2.py": "unknown"}}, True)
+
+
+def test_streamed_history_uses_existing_canonical_checksum(tmp_path):
+    events = [{"event_id": i, "operation": "проверка"} for i in range(2050)]
+    data = {"state": {"events": events}, "event_seconds": {str(i): i / 3 for i in range(len(events))}}
+    assert b"".join(pipeline.artifact_chunks(data)) == pipeline.canonical(data).encode()
+    assert pipeline.artifact_digest(data) == digest(data)
+    path = tmp_path / "catalog.json"
+    pipeline.write_checked(path, data)
+    assert pipeline.load_checked(path) == data
+
+
 def test_experiment_reuses_ee_and_atomic_configuration_results(tmp_path, monkeypatch):
     result = tmp_path / "experiment"
     params = config()

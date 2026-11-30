@@ -130,7 +130,7 @@ def assemble(inputs, catalog, memberships, catalog_sha256, *, parent=None, froze
                 generation=catalog["generation"], catalog_sha256=catalog_sha256)
 
 
-def saved_payload(folder, expected=None):
+def saved_payload(folder, expected=None, *, catalog_check=None):
     checksum = sha(folder / "payload.json")
     if expected is not None and checksum != expected["payload_sha256"]:
         raise ValueError("Graph payload checksum differs from CURRENT")
@@ -146,14 +146,16 @@ def saved_payload(folder, expected=None):
             or sha(catalog_path.with_name("memberships.json")) != catalog["memberships_sha256"]
             or sha(catalog_path.with_name("ee.json")) != catalog["ee_artifact_sha256"]):
         raise ValueError("Graph payload is detached from its catalog, EE or membership export")
+    if catalog_check is not None:
+        catalog_check(catalog)
     return payload
 
 
 def build_prepared(folder, inputs, config, options, parent_folder, parent_payload, *, corpus200=False):
     output = folder / CATALOG
-    base = load_checked(parent_folder / CATALOG / "catalog.json") if parent_folder else None
     if (folder / "payload.json").exists():
         return saved_payload(folder)
+    base = load_checked(parent_folder / CATALOG / "catalog.json") if parent_folder else None
     metadata = inputs.metadata
     if corpus200:
         metadata = {key: value for key, value in metadata.items()
@@ -178,13 +180,15 @@ def graph_request(target, input_plan):
 
 def run_graph(driver, target, output, config, options, *, delta=None, model=None,
               workers=publication.BOOTSTRAP_WORKERS, progress=None, corpus200_order=None,
-              publish_progress=None):
+              publish_progress=None, phase=None, checkpoint_dir=None):
     """Файловый указатель меняется после точного подтверждения Neo4j."""
     output.mkdir(parents=True, exist_ok=True)
     current_path = output / "CURRENT.json"
     pending_path = output / "PENDING.json"
     input_plan = delta_identity(delta) if delta is not None else None
     corpus200 = corpus200_order is not None
+    if phase not in (None, "embeddings", "shared_concepts", "validation", "publish"):
+        raise ValueError("Invalid graph phase")
     if corpus200 and (target != publication.CORPUS200_TARGET or input_plan is None):
         raise ValueError("Corpus200 requires a prepared batch and the shared Neo4j")
     request = graph_request(target, input_plan)
@@ -198,6 +202,8 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             raise ValueError("The local catalog belongs to another Neo4j target")
         generations = output / "generations"
         if current and current["request"] == request:
+            if phase not in (None, "publish"):
+                return {"status": "PASS"}
             payload = saved_payload(generations / current["request"], current)
             with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
                 verified = session.execute_read(publication.verify, payload)
@@ -205,8 +211,9 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             return dict(status="PASS", mutations=0, **verified)
         if not corpus200 and (current is None) != (delta is None):
             raise ValueError("Build Corpus100 first, then publish only new documents supplied by --delta")
-        with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
-            session.execute_read(publication.isolated)
+        if phase in (None, "embeddings", "publish"):
+            with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
+                session.execute_read(publication.isolated)
         if input_plan is not None and input_plan["base_generation"] != (current and current["generation"]):
             raise ValueError("Delta parent generation differs from CURRENT")
         parent_folder = generations / current["request"] if current else None
@@ -214,6 +221,8 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
         folder = generations / request
         folder.mkdir(parents=True, exist_ok=True)
         if pending is None:
+            if phase not in (None, "embeddings"):
+                raise ValueError("Embeddings phase has no pending request")
             write_checked(pending_path, dict(request=request, parent=current and current["generation"],
                                              target=target.record(), started_at=stamp()))
         try:
@@ -236,26 +245,46 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                 def prepare():
                     return frozen_inputs(config)
 
-            progress("embeddings")
-            inputs = prepare_inputs(folder, request, prepare)
-            progress("shared_concepts")
-            if corpus200:
-                actual = {key: doc["text_sha256"] for key, doc in inputs.source["documents"].items()}
-                if actual != dict(corpus200_order):
-                    raise ValueError("Prepared graph documents differ from the Corpus200 prefix")
-            parent_header = current if corpus200 else None
-            if current and (not corpus200 or not {"anchor", "fingerprint"} <= current.keys()):
-                parent_payload = saved_payload(parent_folder, current)
-                parent_header = {key: parent_payload[key] for key in ("anchor", "fingerprint")}
+            if phase in (None, "embeddings"):
+                progress("embeddings")
+                inputs = prepare_inputs(folder, request, prepare)
+                if phase == "embeddings":
+                    return {"status": "PASS"}
+            if phase in (None, "shared_concepts"):
+                progress("shared_concepts")
+                if phase:
+                    inputs = stored_inputs(folder, request)
                 if corpus200:
-                    parent_payload = None
-            payload = build_prepared(folder, inputs, config, options, parent_folder, parent_header,
-                                     corpus200=corpus200)
-            del inputs
-            progress("validation")
-            if corpus200 and current:
+                    actual = {key: doc["text_sha256"] for key, doc in inputs.source["documents"].items()}
+                    if actual != dict(corpus200_order):
+                        raise ValueError("Prepared graph documents differ from the Corpus200 prefix")
+                parent_header = current
+                if current and not {"anchor", "fingerprint"} <= current.keys():
+                    parent_payload = saved_payload(parent_folder, current)
+                    parent_header = {key: parent_payload[key] for key in ("anchor", "fingerprint")}
+                catalog_options = options if checkpoint_dir is None else options | {"checkpoint_dir": checkpoint_dir}
+                payload = build_prepared(folder, inputs, config, catalog_options, parent_folder, parent_header,
+                                         corpus200=corpus200)
+                del inputs
+                if phase == "shared_concepts":
+                    return {"status": "PASS"}
+            else:
+                payload = saved_payload(folder)
+            if phase in (None, "validation"):
+                progress("validation")
+                if phase == "validation":
+                    if corpus200 and payload["expected"]["nodes"].get("RELEXDocument", 0) != len(corpus200_order):
+                        raise ValueError("Unexpected Corpus200 projection size")
+                    write_checked(folder / "validation.json", dict(request=request, generation=payload["generation"],
+                                                                  payload_sha256=sha(folder / "payload.json")))
+                    return {"status": "PASS", "counts": payload["expected"]}
+            if phase == "publish":
+                seal = load_checked(folder / "validation.json")
+                if seal != dict(request=request, generation=payload["generation"], payload_sha256=sha(folder / "payload.json")):
+                    raise ValueError("Graph payload differs from the validated projection")
+            if current and parent_payload is None:
                 parent_payload = saved_payload(parent_folder, current)
-            if parent_payload and not corpus200:
+            if phase is None and parent_payload and not corpus200:
                 publication.changed_payload(parent_payload, payload)
             progress("publish")
             if corpus200:

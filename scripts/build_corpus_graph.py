@@ -214,7 +214,7 @@ class Run:
                     model_fingerprint=signature({k: self.config["model_files"][k] for k in model_names}),
                     implementation_sha256=signature(implementation))
 
-    def documents(self, name, docs, factory, paths, model_names, upstream=None, *, workers=2):
+    def documents(self, name, docs, factory, paths, model_names, upstream=None, *, workers=2, allow_inference=True):
         if type(workers) is not int or not 1 <= workers <= 2:
             raise ValueError("Expected one or two model workers")
         start, previous = time.perf_counter(), self.previous_seconds(name)
@@ -246,6 +246,8 @@ class Run:
 
             update()
             if pending:
+                if not allow_inference:
+                    raise ValueError(f"{name}: prerequisite checkpoints are incomplete")
                 count = min(workers, len(pending))
                 lock_root = DEFAULT_OUTPUT.parent if self.config.get("namespace") == NAMESPACE else self.output
                 slots = [lock_root / f"{NAMESPACE}.worker-{i}.lock" for i in range(2)]
