@@ -9,16 +9,16 @@ from time import perf_counter
 from neo4j import GraphDatabase
 
 from corpus_graph_v2_neo4j import read_credentials
-from link_corpus100 import DEFAULT_MODEL, GRAPH_ROOT, build_linker, load_generation
+from link_corpus100 import DEFAULT_MODEL, GRAPH_ROOT, add_linking_arguments, build_linker, load_generation
 from cgraph.entity_linking_v2 import NAMESPACE, LinkingPolicy
 from cgraph.evidence_extraction import EvidenceExtractor
-from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration, TraversalLimits
+from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration
 from cgraph.path_reranking import rerank_paths
 from cgraph.query_analysis import QueryAnalyzer
+from cgraph.search_profile import SEARCH_PROFILE
 
-LIMITS = TraversalLimits(max_hops=5, max_neighbors=50, max_candidates=200,
-                         max_relationships=1000, max_seeds=32, timeout_seconds=10)
-RERANK_TOP_K = 5
+LIMITS = SEARCH_PROFILE.limits
+RERANK_TOP_K = SEARCH_PROFILE.rerank_top_k
 
 
 def describe_path(path):
@@ -49,7 +49,7 @@ def prepare_search(analysis, analysis_seconds, policy, linker):
     return dict(analysis=analysis, linking=linking, seeds=seeds, seconds=timings)
 
 
-def search_prepared(prepared, retriever, extractor, *, limits=LIMITS, mode="A", measure=False, observed=None):
+def search_prepared(prepared, retriever, extractor, *, limits=LIMITS, mode=SEARCH_PROFILE.mode, measure=False, observed=None):
     timings = {} if observed is None else observed
     timings.update(prepared["seconds"])
     seeds = prepared["seeds"]
@@ -61,11 +61,12 @@ def search_prepared(prepared, retriever, extractor, *, limits=LIMITS, mode="A", 
         finally:
             timings[stage] = perf_counter() - started
 
-    options = {"mode": mode, "measure": measure} if mode != "A" or measure else {}
-    retrieval = timed("graph_retrieval", lambda: retriever.retrieve(seeds, limits, seed_fair=False, **options))
+    retrieval = timed("graph_retrieval", lambda: retriever.retrieve(
+        seeds, limits, seed_fair=SEARCH_PROFILE.seed_fair, mode=mode, measure=measure))
     evidence = timed("evidence_extraction", lambda: extractor.extract(retrieval))
     ranking = timed("path_reranking", lambda: rerank_paths(
-        prepared["analysis"]["text"], retrieval, evidence, seeds, policy="C", top_k=RERANK_TOP_K, timings=timings))
+        prepared["analysis"]["text"], retrieval, evidence, seeds, policy=SEARCH_PROFILE.reranker,
+        top_k=RERANK_TOP_K, timings=timings))
     timings["path_reranking"] -= timings["document_ranking"]
     return {**prepared, "retrieval": retrieval, "evidence": evidence, "ranking": ranking, "seconds": timings}
 
@@ -91,7 +92,7 @@ def search(question, policy, analyzer, linker, retriever, extractor):
                 unresolved_mentions=linking["unresolved_mentions"], seeds=reported_seeds,
                 omitted_by_max_seeds=len(linking["seeds"]) - len(seeds)),
                 graph_retrieval={**retrieval, "paths": [describe_path(path) for path in retrieval["paths"]]},
-                reranking={k: v for k, v in ranking.items() if k != "paths"} | {"policy": "C"},
+                reranking={k: v for k, v in ranking.items() if k != "paths"} | {"policy": SEARCH_PROFILE.reranker},
                 top_5=top_paths, seconds=timings)
 
 
@@ -101,10 +102,7 @@ def main(argv=None):
     parser.add_argument("--graph-root", type=Path, default=GRAPH_ROOT)
     parser.add_argument("--e5-model", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--neo4j-env", type=Path)
-    parser.add_argument("--threshold-name", type=float, required=True)
-    parser.add_argument("--alpha", type=float, required=True)
-    parser.add_argument("--top-k", type=int, required=True)
-    parser.add_argument("--threshold-score", type=float)
+    add_linking_arguments(parser)
     args = parser.parse_args(argv)
     try:
         policy = LinkingPolicy(args.threshold_name, args.alpha, args.top_k, args.threshold_score)
@@ -126,10 +124,12 @@ def main(argv=None):
     with GraphDatabase.driver(target["uri"], auth=credentials, connection_timeout=10,
                               max_transaction_retry_time=0) as driver:
         graph = dict(database=target["database"], namespace=snapshot["namespace"])
-        result = search(args.question, policy, QueryAnalyzer(threshold=0.15), linker,
+        result = search(args.question, policy, QueryAnalyzer(threshold=SEARCH_PROFILE.gliner_threshold), linker,
                         GraphRetriever(driver, generation=generation, **graph), EvidenceExtractor(driver, **graph))
     result["graph"] = snapshot
-    result["profile"] = dict(limits=asdict(LIMITS), seed_fair=False, rerank_top_k=RERANK_TOP_K)
+    result["profile"] = dict(limits=asdict(LIMITS), mode=SEARCH_PROFILE.mode, order=SEARCH_PROFILE.order,
+                             seed_fair=SEARCH_PROFILE.seed_fair, gliner_threshold=SEARCH_PROFILE.gliner_threshold,
+                             rerank_top_k=RERANK_TOP_K, sha256=SEARCH_PROFILE.sha256)
     result["seconds"]["setup"] = setup_seconds
     result["seconds"]["total"] = perf_counter() - started
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))

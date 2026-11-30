@@ -15,6 +15,7 @@ from cgraph.entity_linking_v2 import NAMESPACE, EntityLinkerV2, LinkingPolicy
 from cgraph.ner_v2.io import validate_span
 from cgraph.query_analysis import QueryAnalyzer
 from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACES
+from cgraph.search_profile import SEARCH_PROFILE
 from cgraph.shared_concepts_v2 import MODEL, digest
 
 
@@ -96,20 +97,25 @@ def build_linker(inputs, model_path: Path, *, encoder=None):
                           namespace=inputs.metadata["research_graph"])
 
 
+def add_linking_arguments(parser):
+    baseline = SEARCH_PROFILE.linking
+    parser.add_argument("--threshold-name", type=float, default=baseline.threshold_name)
+    parser.add_argument("--alpha", type=float, default=baseline.alpha)
+    parser.add_argument("--top-k", type=int, default=baseline.top_k)
+    parser.add_argument("--threshold-score", type=float, default=baseline.threshold_score)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("question")
     parser.add_argument("--graph-root", type=Path, default=GRAPH_ROOT)
     parser.add_argument("--e5-model", type=Path, default=DEFAULT_MODEL)
-    parser.add_argument("--threshold-name", type=float, required=True)
-    parser.add_argument("--alpha", type=float, required=True)
-    parser.add_argument("--top-k", type=int, required=True)
-    parser.add_argument("--threshold-score", type=float)
+    add_linking_arguments(parser)
     args = parser.parse_args()
     policy = LinkingPolicy(args.threshold_name, args.alpha, args.top_k, args.threshold_score)
     inputs, snapshot = load_generation(args.graph_root)
     linker = build_linker(inputs, args.e5_model)
-    result = linker.link(QueryAnalyzer().analyze(args.question), policy)
+    result = linker.link(QueryAnalyzer(threshold=SEARCH_PROFILE.gliner_threshold).analyze(args.question), policy)
     print(json.dumps(result | {"graph": snapshot}, ensure_ascii=False, indent=2))
 
 

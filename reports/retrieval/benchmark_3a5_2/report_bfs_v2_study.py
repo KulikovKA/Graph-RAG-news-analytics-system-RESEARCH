@@ -111,6 +111,13 @@ def decimal(value, decimals=3):
 
 
 def markdown(config, manifest, rows, cells, best):
+    limits = [entry["limits"] for entry in config["configs"].values()]
+    budgets = dict.fromkeys(tuple(limit[k] for k in ("max_candidates", "max_neighbors", "max_relationships"))
+                            for limit in limits)
+    budget_text = ", ".join("/".join(f"{value:,}".replace(",", " ") for value in budget) for budget in budgets)
+    common = limits[0]
+    linking = config["linking"]
+    variant = "C1" if linking["threshold_score"] is None else "C2"
     lines = ["# Режимы FIFO BFS для Shared Concepts V2", "",
              f"**{manifest['status']}** · {manifest['recorded_evaluations']}/{manifest['expected_evaluations']} записей · "
              f"{manifest['completed_evaluations']} успешных · {manifest['error_evaluations']} ошибок", "",
@@ -118,9 +125,11 @@ def markdown(config, manifest, rows, cells, best):
              "на последнем шаге. Во всех режимах FIFO сохраняет путь целиком и продолжает обход допустимых "
              "навигационных состояний. Фильтр B/C применяется к выдаче. При одинаковом бюджете "
              "отфильтрованный путь не расходует лимит возвращённых кандидатов.", "",
-             "Бюджеты кандидаты/соседи/отношения составляют 200/50/1 000, 400/100/2 000 и 800/200/4 000. "
-             "Общие параметры включают 5 hops, 32 seeds, timeout 10 с, GLiNER 0.15, Entity Linking C1 "
-             "(Name 0.85, alpha 0.50, Top-K 10) и реранкер C Top-5. Оба графа читаются последовательными "
+             f"Бюджеты кандидаты/соседи/отношения в этом запуске — {budget_text}. "
+             f"Общие параметры включают {common['max_hops']} hops, {common['max_seeds']} seeds, "
+             f"timeout {common['timeout_seconds']:g} с, GLiNER {config['gliner_threshold']:g}, Entity Linking {variant} "
+             f"(Name {linking['threshold_name']:.2f}, alpha {linking['alpha']:.2f}, Top-K {linking['top_k']}) "
+             f"и реранкер {config['reranker']} Top-{config['rerank_top_k']}. Оба графа читаются последовательными "
              "транзакциями чтения. Порядок конфигураций циклически сдвигается для каждого вопроса.", "",
              "## Покрытие и лучшие результаты", "",
              "Лидеры рассчитаны на общем наборе успешно обработанных вопросов для всех запущенных вариантов каждого корпуса. "

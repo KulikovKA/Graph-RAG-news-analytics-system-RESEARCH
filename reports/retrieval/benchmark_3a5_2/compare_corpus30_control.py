@@ -11,6 +11,7 @@ import build_corpus30_control as control
 import corpus_graph_v2 as graph
 import import_hybrid_concept_2g3 as stage2g3
 from cgraph.entity_linking import PINNED_HASHES
+from cgraph.search_profile import SEARCH_PROFILE
 from shared_concepts_v2_pipeline import load_checked
 
 HISTORICAL = "Historical-C"
@@ -71,9 +72,9 @@ def load_run(directory, variant, questions):
                    and runner.historical.digest(config) == manifest["fingerprint"] and raw["manifest"] == manifest
                    and manifest["completed_questions"] == 30 and len(rows) == len(questions) == 30
                    and config["linking"] == runner.asdict(runner.POLICY)
-                   and config["traversal"] == dict(limits=runner.asdict(runner.LIMITS), seed_fair=False)
-                   and config["reranker"] == dict(policy="C", top_k=runner.RERANK_TOP_K)
-                   and config["gliner_threshold"] == 0.15, "Неверный или неполный запуск")
+                   and config["traversal"] == dict(limits=runner.asdict(runner.LIMITS), seed_fair=SEARCH_PROFILE.seed_fair)
+                   and config["reranker"] == dict(policy=SEARCH_PROFILE.reranker, top_k=runner.RERANK_TOP_K)
+                   and config["gliner_threshold"] == SEARCH_PROFILE.gliner_threshold, "Неверный или неполный запуск")
     for q, row in zip(questions, rows, strict=True):
         runner.require((q.key, q.text) == (row["key"], row["question"]) and row["variant"] == variant
                        and row["status"] == "COMPLETE", "Строка не совпадает с исходным вопросом")

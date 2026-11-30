@@ -25,6 +25,7 @@ from shared_concepts_v2_pipeline import load_checked, write_checked
 from cgraph.entity_linking_v2 import LinkingPolicy, Similarities, merge_mentions, rank_mentions
 from cgraph.ner_v2.io import validate_span
 from cgraph.query_analysis import E3_HASHES, MODEL_ID, QueryAnalyzer
+from cgraph.search_profile import SEARCH_PROFILE
 from cgraph.shared_concepts_v2 import digest
 
 THRESHOLDS = (0.75, 0.80, 0.85, 0.90, 0.95)
@@ -327,7 +328,7 @@ def main():
         raise ValueError("Questions changed during loading")
     linker = corpus.build_linker(inputs, args.e5_model)
     del inputs
-    analyzer = QueryAnalyzer()
+    analyzer = QueryAnalyzer(threshold=SEARCH_PROFILE.gliner_threshold)
     policies = grid()
     code = [Path(__file__), Path(corpus.__file__), Path(contextual.__file__)]
     code.extend(ROOT / "src/cgraph" / name for name in (

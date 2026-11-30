@@ -24,16 +24,16 @@ from corpus_graph_v2_neo4j import read_credentials
 from search_shared_concepts_v2 import (
     DEFAULT_MODEL, GRAPH_ROOT, LIMITS, NAMESPACE, RERANK_TOP_K, build_linker, describe_path, load_generation, search_stages,
 )
-from cgraph.entity_linking_v2 import LinkingPolicy
 from cgraph.evidence_extraction import EvidenceExtractor
 from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration
 from cgraph.query_analysis import E3Extractor, E3_HASHES, MODEL_ID, QueryAnalyzer
 from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE
+from cgraph.search_profile import SEARCH_PROFILE
 
 
 VARIANT = "Corpus130-C1"
 CONTROL_VARIANT = "Corpus30-C1"
-POLICY = LinkingPolicy(threshold_name=0.85, alpha=0.50, top_k=10)
+POLICY = SEARCH_PROFILE.linking
 BASELINE = historical.HERE / "integrated_runs/20261122T191609-112996Z"
 BASELINE_HASHES = {
     "config.json": "0a5fec77bfc48657415affac73f6850094311bf50c70fd153cfa74608bc99291",
@@ -111,7 +111,8 @@ def verify_graph(driver, graph, originals, entities):
     generation = SharedConceptsGeneration(graph["generation"], graph["catalog_sha256"])
     retriever = GraphRetriever(driver, database=database, namespace=namespace, generation=generation)
     extractor = EvidenceExtractor(driver, database=database, namespace=namespace)
-    fingerprint = retriever.retrieve([], LIMITS)["graph_fingerprint"]
+    fingerprint = retriever.retrieve([], LIMITS, mode=SEARCH_PROFILE.mode,
+                                     seed_fair=SEARCH_PROFILE.seed_fair)["graph_fingerprint"]
     with driver.session(database=database) as session:
         live, nodes = session.execute_read(read_graph_sources, list(originals), namespace)
     verify_source_documents(originals, live, "Neo4j")
@@ -217,7 +218,8 @@ def publish_reports(directory, config, manifest, questions, saved, baseline, *, 
     fields = {**MAIN_FIELDS, "candidate_recall_micro": "Candidate Recall", "mean_unique_documents": "All Docs"}
     report = [f"# {corpus} — Shared Concepts V2", "",
               f"**{manifest['status']}** · {len(rows)}/{len(questions)} вопросов", "",
-              f"Профиль C1, Name 0.85, alpha 0.50, Top-K 10. Поколение `{graph['generation']}`.", "",
+              f"Профиль {POLICY.variant}, Name {POLICY.threshold_name:.2f}, alpha {POLICY.alpha:.2f}, "
+              f"Top-K {POLICY.top_k}. Поколение `{graph['generation']}`.", "",
               f"Сравнение A–C использует одинаковые вопросы и Gold. Исторический граф содержит "
               f"{config['identity']['baseline']['document_count']} документов, текущий — {graph['document_count']}. "
               f"{comparison_note} Документы вне Gold могут быть релевантны.", "",
@@ -290,7 +292,7 @@ def run(directory, args):
         tracked_code.extend(ROOT / "scripts" / name for name in ("search_shared_concepts_v2.py", "link_corpus100.py"))
         tracked_code.extend(ROOT / "src/cgraph" / f"{name}.py" for name in (
             "query_analysis", "entity_linking", "entity_linking_v2", "graph_retrieval", "retrieval_types",
-            "evidence_extraction", "path_reranking", "document_ranking"))
+            "evidence_extraction", "path_reranking", "document_ranking", "search_profile"))
         identity = dict(graph=graph, baseline=baseline_identity, questions_sha256=historical.DATASET_HASHES["approved"],
                         source_lock_sha256=historical.LOCK_SHA256,
                         models=dict(GLiNER=dict(id=MODEL_ID, files_sha256=E3_HASHES),
@@ -300,8 +302,11 @@ def run(directory, args):
                             "torch", "gliner2", "tokenizers", "transformers", "numpy", "neo4j")},
                         code_sha256={p.relative_to(ROOT).as_posix(): sha(p) for p in tracked_code})
         config = dict(benchmark=variant, schema_version=1, identity=identity, question_ids=[q.question_id for q in questions],
-                      linking=asdict(POLICY), traversal=dict(limits=asdict(LIMITS), seed_fair=False),
-                      reranker=dict(policy="C", top_k=RERANK_TOP_K), gliner_threshold=0.15)
+                      linking=asdict(POLICY), traversal=dict(limits=asdict(LIMITS), seed_fair=SEARCH_PROFILE.seed_fair),
+                      reranker=dict(policy=SEARCH_PROFILE.reranker, top_k=RERANK_TOP_K),
+                      gliner_threshold=SEARCH_PROFILE.gliner_threshold,
+                      search_profile=dict(sha256=SEARCH_PROFILE.sha256, mode=SEARCH_PROFILE.mode,
+                                          order=SEARCH_PROFILE.order))
         run_fingerprint = historical.digest(config)
         if previous is not None:
             require(previous == config, "Resume требует то же поколение, вопросы, код, модели и настройки")

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "bfs": {
+    "status": "approved",
+    "mode": "A",
+    "order": "FIFO",
+    "seed_fair": false,
+    "limits": {
+      "max_candidates": 200,
+      "max_neighbors": 50,
+      "max_relationships": 1000,
+      "max_hops": 5,
+      "max_seeds": 32,
+      "timeout_seconds": 10
+    }
+  },
+  "baseline": {
+    "status": "baseline",
+    "entity_linking": {
+      "threshold_name": 0.85,
+      "alpha": 0.50,
+      "top_k": 10,
+      "threshold_score": null
+    },
+    "gliner_threshold": 0.15,
+    "reranker": {
+      "policy": "C",
+      "top_k": 5
+    }
+  }
+}

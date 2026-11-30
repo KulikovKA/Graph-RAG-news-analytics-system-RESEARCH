@@ -14,12 +14,14 @@ import run_corpus130_benchmark as runner
 from integrated_benchmark_reporting import atomic_text, encode_json, write_json
 
 from cgraph.retrieval_types import CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE, SHARED_CONCEPTS_V2_NAMESPACE
+from cgraph.search_profile import SEARCH_PROFILE
 from search_shared_concepts_v2 import analyze_question, prepare_search, search_prepared
 
 
 CORPORA = {"Corpus30": (CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE, 30, 811),
            "Corpus130": (SHARED_CONCEPTS_V2_NAMESPACE, 130, 5317)}
-BUDGETS = ((200, 50, 1000), (400, 100, 2000), (800, 200, 4000))
+BUDGETS = ((runner.LIMITS.max_candidates, runner.LIMITS.max_neighbors, runner.LIMITS.max_relationships),
+           (400, 100, 2000), (800, 200, 4000))
 CONFIGS = {f"{mode}{candidates}": (mode, replace(runner.LIMITS, max_candidates=candidates,
                                                max_neighbors=neighbors, max_relationships=relationships))
            for candidates, neighbors, relationships in BUDGETS for mode in ("A", "B", "C")}
@@ -181,16 +183,18 @@ def run(directory, args):
                    *(runner.ROOT / "scripts" / f"{name}.py" for name in ("search_shared_concepts_v2", "link_corpus100")),
                    *(runner.ROOT / "src/cgraph" / f"{name}.py" for name in (
                        "query_analysis", "entity_linking", "entity_linking_v2", "graph_retrieval", "retrieval_types",
-                       "evidence_extraction", "path_reranking", "document_ranking")),
+                       "evidence_extraction", "path_reranking", "document_ranking", "search_profile")),
                    *(runner.historical.HERE / f"{name}.py" for name in (
                        "integrated_benchmark_reporting", "run_integrated_benchmark", "run_document_aware", "run_block_c",
                        "validate_draft"))]
         config = dict(study=NAME, schema_version=1, graphs=graphs, question_ids=[q.question_id for q in questions],
                       config_ids=labels, configs={label: dict(mode=CONFIGS[label][0], limits=runner.asdict(CONFIGS[label][1]))
                                                 for label in labels}, linking=runner.asdict(runner.POLICY),
-                      gliner_threshold=0.15, gliner_sha256=runner.E3_HASHES, e5_sha256={
+                      gliner_threshold=SEARCH_PROFILE.gliner_threshold, gliner_sha256=runner.E3_HASHES, e5_sha256={
                           Path(f["path"]).name: f["sha256"] for f in encoder.description["files"]},
-                      fifo=True, rerank_top_k=runner.RERANK_TOP_K, reranker="C", order="question_index_rotation",
+                      fifo=SEARCH_PROFILE.order == "FIFO", rerank_top_k=runner.RERANK_TOP_K,
+                      reranker=SEARCH_PROFILE.reranker, order="question_index_rotation",
+                      search_profile_sha256=SEARCH_PROFILE.sha256,
                       questions_sha256=runner.historical.DATASET_HASHES["approved"], source_lock_sha256=runner.historical.LOCK_SHA256,
                       python=sys.version.split()[0], versions={name: version(name) for name in (
                           "torch", "neo4j", "numpy", "gliner2", "tokenizers", "transformers")},
