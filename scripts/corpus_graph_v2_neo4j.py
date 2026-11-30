@@ -48,13 +48,7 @@ class Target:
         return dict(uri=self.uri, database=self.database, container=self.container)
 
 
-CORPUS200_TARGET = Target("bolt://127.0.0.1:27687", "neo4j", "article-tracking-corpus200-neo4j-1")
-
-
-def connect_corpus200_docker(target):
-    if target != CORPUS200_TARGET:
-        raise ValueError("Corpus200 requires its dedicated Neo4j")
-    return _connect("bolt://corpus200-neo4j:7687", target.database, None)
+CORPUS200_TARGET = Target(SHARED_URI, SHARED_DATABASE, SHARED_CONTAINER, True)
 
 
 def docker_container(name):
@@ -131,9 +125,8 @@ def connect(target, env_file):
 
 
 def connect_shared_docker(target):
-    expected = Target(SHARED_URI, SHARED_DATABASE, SHARED_CONTAINER, True)
-    if target != expected:
-        raise ValueError("Airflow requires the approved shared Corpus130 target")
+    if target != CORPUS200_TARGET:
+        raise ValueError("Airflow requires the approved shared Neo4j target")
     # Служба Bolt доступна только в приватной сети Compose. Родительский payload
     # также побайтно сверяется с базой до первой записи.
     return _connect(SHARED_DOCKER_URI, target.database, None)

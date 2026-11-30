@@ -28,8 +28,8 @@ from run_shared_concepts_v2 import limits, resource_options
 from shared_concepts_v2_pipeline import load_checked, source_identity, write_checked
 
 
-BASELINE_DOCUMENTS = 130
-CORPUS200_OUTPUT = upstream.ROOT / "artifacts/corpus200_shared_concepts_v2"
+BASELINE_DOCUMENTS = 200
+CORPUS200_OUTPUT = upstream.ROOT / "artifacts/corpus200_production_shared_concepts_v2"
 CORPUS200_MANIFEST = upstream.ROOT / "config/corpus200_manifest.json"
 CORPUS200_DOCUMENTS = upstream.ROOT / "data/corpus200/documents.jsonl"
 TOPIC_ID = re.compile(r"T[0-9]{1,15}")
@@ -239,12 +239,7 @@ class Report:
         write_checked(self.path, self.values)
 
 
-def check_runtime(parent_folder, e5_model):
-    sealed = load_checked(parent_folder / "inputs.json")
-    catalog = load_checked(parent_folder / "catalog" / "catalog.json")
-    if catalog["identity"]["source"] != source_identity():
-        raise ValueError("Runtime differs from the published catalog")
-    check_delta_recipe(sealed["metadata"]["recipe"], runtime_vector_recipe())
+def check_models(e5_model):
     if any(not path.is_dir() for path in (*MODEL_PATHS.values(), e5_model)):
         raise ValueError("A local model mount is missing")
     if version("en-core-web-sm") != "3.8.0":
@@ -252,12 +247,21 @@ def check_runtime(parent_folder, e5_model):
     v2.approved_config()
 
 
+def check_runtime(parent_folder, e5_model):
+    sealed = load_checked(parent_folder / "inputs.json")
+    catalog = load_checked(parent_folder / "catalog" / "catalog.json")
+    if catalog["identity"]["source"] != source_identity():
+        raise ValueError("Runtime differs from the published catalog")
+    check_delta_recipe(sealed["metadata"]["recipe"], runtime_vector_recipe())
+    check_models(e5_model)
+
+
 def operation(job, config, options, *, connect, e5_model=E5, client_factory=OpenAlexClient, emit=lambda *_: None):
     if not JOB_ID.fullmatch(job):
         raise ValueError("Invalid execution identifier")
-    output = v2.OUTPUT
+    output = CORPUS200_OUTPUT
     if not (output / "CURRENT.json").is_file():
-        raise ValueError("Published Corpus130 catalog is required")
+        raise ValueError("Complete the four Corpus200 batches before OpenAlex expansion")
     with FileLock(output / ".increment.lock", timeout=0):
         folder = output / "increments" / job
         folder.mkdir(parents=True, exist_ok=True)
@@ -271,12 +275,10 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
             return result
 
         report = Report(folder / "progress.json", policy, emit)
-        stage = "preflight"
         try:
             current = load_checked(output / "CURRENT.json")
-            target = publication.Target(**current["target"], allow_shared_neo4j=True)
-            if target != publication.Target(publication.SHARED_URI, publication.SHARED_DATABASE,
-                                             publication.SHARED_CONTAINER, True):
+            target = publication.CORPUS200_TARGET
+            if current["target"] != target.record():
                 raise ValueError("Unapproved shared target")
             pinned_path = folder / "parent.json"
             pinned = load_checked(pinned_path) if pinned_path.is_file() else current
@@ -296,7 +298,7 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
             expected = payload["expected"]
             parent_document_count = expected["nodes"]["RELEXDocument"]
             if parent_document_count < BASELINE_DOCUMENTS:
-                raise ValueError("Corpus130 baseline is missing")
+                raise ValueError("Complete the four Corpus200 batches before OpenAlex expansion")
             if not pinned_path.exists():
                 write_checked(pinned_path, pinned)
             stage_path = folder / "discovery.json"
@@ -322,7 +324,6 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
                 if docs:
                     model_config = upstream.configure(config["threads"])
                     model_config["workers"] = config["workers"]
-                    stage = "ner"
                     delta = prepare_delta(folder, pinned["generation"], docs, model_config, config["workers"], report)
             else:
                 del payload
@@ -330,11 +331,11 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
             metrics = discovery_metrics(discovery)
             report.values["metrics"] = metrics
             if metrics["documents_new"]:
-                stage = "embeddings"
                 report.enter("embeddings")
                 with connect(target) as driver:
                     verified = v2.run_graph(driver, target, output, v2.approved_config(), options,
-                                            delta=delta, model=e5_model, progress=report.enter)
+                                            delta=delta, model=e5_model, progress=report.enter,
+                                            publish_progress=report.progress)
                 ending = load_checked(output / "CURRENT.json")
                 counts = verified["counts"]
             else:
@@ -353,13 +354,13 @@ def operation(job, config, options, *, connect, e5_model=E5, client_factory=Open
                 runtime_metrics = metadata.get("delta_embedding_runtime_metrics", {})
                 report.values.update(runtime_metrics)
             report.values.update(metrics=metrics, generation=ending["generation"])
-            stage = "validation"
+            report.enter("validation")
             report.save("complete")
             write_checked(result_path, report.values)
             return report.values
         except (Exception, KeyboardInterrupt) as error:
             report.values["errors"] += 1
-            detail = safe_failure(error, stage)
+            detail = safe_failure(error, report.stage)
             report.values["failure"] = detail
             report.save("failed")
             write_checked(folder / "failure.json", detail)
@@ -386,7 +387,8 @@ def corpus200_documents():
 
 
 def corpus200_operation(job, batch, workers, options, *, connect, e5_model=E5, emit=lambda *_: None):
-    if not JOB_ID.fullmatch(job) or type(batch) is not int or not 1 <= batch <= 4:
+    if (not JOB_ID.fullmatch(job) or type(batch) is not int or not 1 <= batch <= 4
+            or type(workers) is not int or not 1 <= workers <= 2):
         raise ValueError("Invalid Corpus200 job or batch")
     output = CORPUS200_OUTPUT
     output.mkdir(parents=True, exist_ok=True)
@@ -431,6 +433,8 @@ def corpus200_operation(job, batch, workers, options, *, connect, e5_model=E5, e
                         raise ValueError("Unexpected Corpus200 Neo4j baseline")
                     if current:
                         check_runtime(output / "generations" / current["request"], e5_model)
+                    else:
+                        check_models(e5_model)
                     config = upstream.configure(options["threads"])
                     config["workers"] = workers
                     delta = prepare_delta(folder, parent, batch_docs, config, workers, report)
@@ -490,13 +494,34 @@ def emit(stage, finished, total, elapsed=0., eta=0.):
     print(f"SCV2_PROGRESS {stage} {finished} {total} {elapsed:.3f} {rate:.3f} {eta:.3f}", flush=True)
 
 
+def preflight(connect, e5_model):
+    corpus200_documents()
+    target = publication.CORPUS200_TARGET
+    marker = CORPUS200_OUTPUT / "CURRENT.json"
+    with connect(target) as driver, driver.session(database=target.database) as session:
+        if marker.is_file():
+            current = load_checked(marker)
+            if current["target"] != target.record():
+                raise ValueError("Invalid Corpus200 target")
+            parent = CORPUS200_OUTPUT / "generations" / current["request"]
+            check_runtime(parent, e5_model)
+            payload = v2.saved_payload(parent, current)
+            actual = session.execute_read(publication.verify, payload)["counts"]
+        else:
+            check_models(e5_model)
+            actual = session.execute_read(publication.isolated)
+            if any(actual.values()):
+                raise ValueError("Expected empty Neo4j before the first Corpus200 batch")
+    print(f"PASS documents={actual['nodes'].get('RELEXDocument', 0)}", flush=True)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--job", help="Стабильный SHA-256 ключ запуска")
     parser.add_argument("--count", type=int)
     parser.add_argument("--corpus200-batch", type=int, choices=range(1, 5))
     parser.add_argument("--topics", nargs="+")
-    parser.add_argument("--preflight", action="store_true", help="Локальная сверка среды без модели, API и Neo4j")
+    parser.add_argument("--preflight", action="store_true", help="Сверка снимка, окружения и Neo4j без записи")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--max-pages", type=int, default=20)
     parser.add_argument("--docker", action="store_true")
@@ -506,34 +531,29 @@ def main():
     parser.set_defaults(threads=2)
     args = parser.parse_args()
     try:
-        if args.preflight:
-            current = load_checked(v2.OUTPUT / "CURRENT.json")
-            parent = v2.OUTPUT / "generations" / current["request"]
-            check_runtime(parent, args.e5_model)
-            payload = v2.saved_payload(parent, current)
-            print(f"PASS documents={payload['expected']['nodes']['RELEXDocument']}", flush=True)
-            return 0
-        if args.job is None:
-            raise ValueError("Expected a job identifier")
-        options = limits(args)
         if args.docker and args.neo4j_env is not None:
             raise ValueError("Docker requires injected credentials")
         connect = publication.connect_shared_docker if args.docker else lambda target: publication.connect(
             target, args.neo4j_env)
+        if args.preflight:
+            preflight(connect, args.e5_model)
+            return 0
+        if args.job is None:
+            raise ValueError("Expected a job identifier")
+        options = limits(args)
         print("ПРЕДУПРЕЖДЕНИЕ: РУЧНОЙ ЗАПУСК МОЖЕТ ЗАНЯТЬ ПРОДОЛЖИТЕЛЬНОЕ ВРЕМЯ.", flush=True)
         if args.corpus200_batch:
             if not args.docker or args.count is not None or args.topics is not None or not 1 <= args.workers <= 2:
-                raise ValueError("Corpus200 runs only with the dedicated Docker service and frozen inputs")
+                raise ValueError("Corpus200 runs only with the shared Docker service and frozen inputs")
             corpus200_operation(args.job, args.corpus200_batch, args.workers, options,
-                                connect=publication.connect_corpus200_docker, e5_model=args.e5_model, emit=emit)
+                                connect=connect, e5_model=args.e5_model, emit=emit)
             return 0
         config = settings(args.count, args.topics, args.workers, args.threads, args.max_pages)
         operation(args.job, config, options, connect=connect, e5_model=args.e5_model, emit=emit)
         return 0
     except (Exception, KeyboardInterrupt) as error:
         try:
-            output = CORPUS200_OUTPUT if args.corpus200_batch else v2.OUTPUT
-            failure = load_checked(output / "increments" / args.job / "failure.json")
+            failure = load_checked(CORPUS200_OUTPUT / "increments" / args.job / "failure.json")
         except (OSError, ValueError, KeyError, TypeError):
             failure = safe_failure(error, "preflight")
         fields = " ".join(

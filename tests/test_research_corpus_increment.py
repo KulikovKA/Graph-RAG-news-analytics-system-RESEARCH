@@ -92,7 +92,7 @@ def pipeline(tmp_path, monkeypatch):
     parent = graph / "generations" / state["request"]
     parent.mkdir(parents=True)
     write_checked(parent / "source.json", {"documents": documents(work("W1", "Base", "existing archived work"))})
-    monkeypatch.setattr(v2, "OUTPUT", graph)
+    monkeypatch.setattr(increment, "CORPUS200_OUTPUT", graph)
     monkeypatch.setattr(increment, "BASELINE_DOCUMENTS", 1)
     monkeypatch.setattr(increment, "check_runtime", lambda *_: None)
     monkeypatch.setattr(neo, "verify", lambda *_: {})

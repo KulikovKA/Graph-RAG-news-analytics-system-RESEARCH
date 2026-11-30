@@ -12,6 +12,7 @@ def test_corpus200_sequential_checkpoint_smoke(tmp_path, monkeypatch):
     monkeypatch.setattr(increment, "corpus200_documents", lambda: corpus)
     output = tmp_path / "generation"
     monkeypatch.setattr(increment, "CORPUS200_OUTPUT", output)
+    monkeypatch.setattr(increment, "check_models", lambda *_: None)
     monkeypatch.setattr(increment, "check_runtime", lambda *_: None)
     monkeypatch.setattr(increment.upstream, "configure", lambda _: {})
     target = db.CORPUS200_TARGET
@@ -114,3 +115,40 @@ def test_corpus200_bootstrap_resumes_with_existing_catalog(tmp_path, monkeypatch
     assert store.writes == writes
     assert load_checked(output / "CURRENT.json")["documents"] == 2
     assert not (output / "PENDING.json").exists()
+
+    parent = load_checked(output / "CURRENT.json")
+    extended = sources("abc")
+    for doc in extended.source["documents"].values():
+        doc["text_sha256"] = doc["document_id"]
+    monkeypatch.setattr(v2, "delta_identity", lambda _: dict(base_generation=parent["generation"], input_sha256={}))
+    monkeypatch.setattr(v2, "delta_inputs", lambda *_: extended)
+    result = v2.run_graph(store, target, output, config, options, delta=tmp_path / "openalex")
+    current = load_checked(output / "CURRENT.json")
+    assert current["target"] == parent["target"] == db.CORPUS200_TARGET.record()
+    assert result["counts"]["nodes"]["RELEXDocument"] == 3
+    previous_catalog = load_checked(output / "generations" / parent["request"] / "catalog/catalog.json")
+    catalog = load_checked(output / "generations" / current["request"] / "catalog/catalog.json")
+    assert catalog["identity"]["namespace"] == previous_catalog["identity"]["namespace"]
+    assert catalog["identity"]["parent"][0] == parent["generation"]
+
+
+def test_openalex_waits_until_frozen_baseline_is_complete(tmp_path, monkeypatch):
+    output = tmp_path / "production"
+    output.mkdir()
+    monkeypatch.setattr(increment, "CORPUS200_OUTPUT", output)
+    current = dict(request="third", generation="third", target=db.CORPUS200_TARGET.record())
+
+    def forbidden(*_):
+        pytest.fail("Neo4j or OpenAlex accessed before the frozen baseline was complete")
+
+    def invoke():
+        return increment.operation("a" * 64, increment.settings(1, ["T42"]), {},
+                                   connect=forbidden, client_factory=forbidden)
+
+    with pytest.raises(ValueError, match="four Corpus200 batches"):
+        invoke()
+    write_checked(output / "CURRENT.json", current)
+    monkeypatch.setattr(increment, "check_runtime", lambda *_: None)
+    monkeypatch.setattr(v2, "saved_payload", lambda *_: {"expected": {"nodes": {"RELEXDocument": 150}}})
+    with pytest.raises(ValueError, match="four Corpus200 batches"):
+        invoke()

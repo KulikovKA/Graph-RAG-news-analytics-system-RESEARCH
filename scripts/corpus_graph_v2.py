@@ -186,7 +186,7 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
     input_plan = delta_identity(delta) if delta is not None else None
     corpus200 = corpus200_order is not None
     if corpus200 and (target != publication.CORPUS200_TARGET or input_plan is None):
-        raise ValueError("Corpus200 requires a prepared batch and its dedicated Neo4j")
+        raise ValueError("Corpus200 requires a prepared batch and the shared Neo4j")
     request = graph_request(target, input_plan)
     progress = progress or (lambda stage: None)
     with FileLock(output / ".lock", timeout=0):
@@ -263,7 +263,8 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                     driver, target.database, parent_payload, payload, max_bytes=publication.CORPUS200_MAX_BYTES,
                     progress=publish_progress)
             elif parent_payload:
-                result = publication.publish_append(driver, target.database, parent_payload, payload)
+                result = publication.publish_append(
+                    driver, target.database, parent_payload, payload, progress=publish_progress)
             else:
                 result = publication.bootstrap(driver, target.database, payload, workers=workers)
             write_checked(folder / "verification.json", result | dict(verified_at=stamp()))
