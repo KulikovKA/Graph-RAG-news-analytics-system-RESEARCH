@@ -1,0 +1,33 @@
+# Публичный профиль Groq Free Plan. Проверьте лимиты своей организации перед запуском.
+seed = 20261201
+batch_size = 3
+max_passes = 3
+paraphrase_attempts = 4
+lexical_duplicate_threshold = 0.94
+semantic_candidate_threshold = 0.94
+semantic_candidate_limit = 5
+summary_similarity = 0.7
+entity_overlap = 0.01
+embedding_revision = "ffb93f3bd4047442299a41ebb6fa998a38507c52"
+
+[groq]
+model = "openai/gpt-oss-120b"
+rpm = 30
+tpm = 8000
+rpd = 1000
+tpd = 200000
+reserve = 0.10
+max_completion_tokens = 1536
+prompt_token_overhead = 256
+max_requests = 20000
+max_tokens = 25000000
+max_attempts = 5
+timeout_seconds = 45
+
+[embedding_files]
+"config.json" = "5dfb0363cd0243be179c03bcaafd1542d0fbb95e8cbcf575fff3e229342adc2f"
+"model.safetensors" = "45bfa60070649aae2244fbc9d508537779b93b6f353c17b0f95ceccb1c5116c1"
+"special_tokens_map.json" = "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3"
+"tokenizer.json" = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+"tokenizer_config.json" = "ae83fa6ca0333117ff12606020af925d648667ef70d92ff7f27d781ba0ca4544"
+"vocab.txt" = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
