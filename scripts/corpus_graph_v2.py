@@ -165,15 +165,20 @@ def build_prepared(folder, inputs, config, options, parent_folder, parent_payloa
     return payload
 
 
+def graph_request(target, input_plan):
+    return digest(dict(target=target.record(), config=sha(APPROVED), delta=input_plan,
+                       relationship_types=publication.V2_RELATIONSHIP_TYPES))
+
+
 def run_graph(driver, target, output, config, options, *, delta=None, model=None,
-              workers=publication.BOOTSTRAP_WORKERS):
+              workers=publication.BOOTSTRAP_WORKERS, progress=None):
     """Файловый указатель меняется после точного подтверждения Neo4j."""
     output.mkdir(parents=True, exist_ok=True)
     current_path = output / "CURRENT.json"
     pending_path = output / "PENDING.json"
     input_plan = delta_identity(delta) if delta is not None else None
-    request = digest(dict(target=target.record(), config=sha(APPROVED), delta=input_plan,
-                          relationship_types=publication.V2_RELATIONSHIP_TYPES))
+    request = graph_request(target, input_plan)
+    progress = progress or (lambda stage: None)
     with FileLock(output / ".lock", timeout=0):
         current = load_checked(current_path) if current_path.exists() else None
         pending = load_checked(pending_path) if pending_path.exists() else None
@@ -212,8 +217,14 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                 def prepare():
                     return frozen_inputs(config)
 
+            progress("embeddings")
             inputs = prepare_inputs(folder, request, prepare)
+            progress("shared_concepts")
             payload = build_prepared(folder, inputs, config, options, parent_folder, parent_payload)
+            progress("validation")
+            if parent_payload:
+                publication.changed_payload(parent_payload, payload)
+            progress("publish")
             if parent_payload:
                 result = publication.publish_append(driver, target.database, parent_payload, payload)
             else:
@@ -224,7 +235,18 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             pending_path.unlink()
             return result
         except (Exception, KeyboardInterrupt) as exc:
-            write_checked(folder / "last_error.json", dict(status="FAIL", reason=str(exc) or type(exc).__name__,
+            if isinstance(exc, publication.AppendBudgetExceeded):
+                pending_path.unlink()
+            elif parent_payload and publication.is_memory_failure(exc):
+                # Смена размера запуска допустима только если read-back подтвердил откат.
+                try:
+                    with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
+                        session.execute_read(publication.verify, parent_payload)
+                except Exception:
+                    pass
+                else:
+                    pending_path.unlink()
+            write_checked(folder / "last_error.json", dict(status="FAIL", reason=type(exc).__name__,
                                                            recorded_at=stamp()))
             raise
 

@@ -29,6 +29,8 @@ Write code comments in Russian.
 
 ## Testing Guidelines
 
+**Refresh Graphify after each task that changes this repository.** After verification, run `graphify update .` from the repository root if `graphify-out/graph.json` exists. Keep existing corpus exclusions and report a missing index or a failed update.
+
 Use `test_*.py` files and `test_*` functions. Cover contracts, split isolation, evidence integrity, and algorithm boundaries. Separate synthetic fixtures from corpus metrics. Some tests require data/models; no coverage threshold.
 
 ## Commit & Pull Request Guidelines

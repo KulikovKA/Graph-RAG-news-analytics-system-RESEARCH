@@ -106,14 +106,24 @@ class MemoryNeo4j:
         if "MERGE (n:" in query:
             made = sum(row["properties"]["key"] not in self.nodes for row in rows)
             for row in rows:
-                self.nodes[row["properties"]["key"]] = deepcopy(row)
+                key = row["properties"]["key"]
+                previous = self.nodes.get(key) if "SET n +=" in query else None
+                self.nodes[key] = self.merge_properties(previous, row)
             return Result([dict(n=len(rows))], nodes=made)
         assert "MERGE (a)-[r:" in query
         made = sum(row["properties"]["key"] not in self.edges for row in rows)
         for row in rows:
             assert row["head"] in self.nodes and row["tail"] in self.nodes
-            self.edges[row["properties"]["key"]] = deepcopy(row)
+            key = row["properties"]["key"]
+            previous = self.edges.get(key) if "SET r +=" in query else None
+            self.edges[key] = self.merge_properties(previous, row)
         return Result([dict(n=len(rows))], edges=made)
+
+    @staticmethod
+    def merge_properties(previous, row):
+        previous_properties = previous["properties"] if previous else {}
+        properties = {k: v for k, v in (previous_properties | row["properties"]).items() if v is not None}
+        return deepcopy(row | {"properties": properties})
 
 
 def sources(keys, *, frozen=False):

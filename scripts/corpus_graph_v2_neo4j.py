@@ -22,6 +22,17 @@ SHARED_PROXY = "article-analysis-neo4j-bolt-proxy-1"
 SHARED_NETWORK = "article-analysis_backend"
 BOOTSTRAP_WORKERS = 4
 V2_RELATIONSHIP_TYPES = ("RELEX_MENTIONS", "RELEX_REL", "HAS_SHARED_CONCEPT")
+APPEND_BATCH_ROWS = 50
+APPEND_MAX_BYTES = 64 * 1024**2
+SHARED_DOCKER_URI = "bolt://neo4j:7687"
+
+
+class AppendBudgetExceeded(ValueError):
+    """План превышает допуск до первой записи."""
+
+
+def is_memory_failure(error):
+    return str(getattr(error, "code", "")).endswith(".MemoryPoolOutOfMemoryError")
 
 
 @dataclass(frozen=True)
@@ -106,11 +117,24 @@ def read_credentials(env_file):
 
 def connect(target, env_file):
     inspect_target(target)
-    driver = GraphDatabase.driver(target.uri, auth=read_credentials(env_file), connection_timeout=10)
+    return _connect(target.uri, target.database, env_file)
+
+
+def connect_shared_docker(target):
+    expected = Target(SHARED_URI, SHARED_DATABASE, SHARED_CONTAINER, True)
+    if target != expected:
+        raise ValueError("Airflow requires the approved shared Corpus130 target")
+    # Служба Bolt доступна только в приватной сети Compose. Родительский payload
+    # также побайтно сверяется с базой до первой записи.
+    return _connect(SHARED_DOCKER_URI, target.database, None)
+
+
+def _connect(uri, database, env_file):
+    driver = GraphDatabase.driver(uri, auth=read_credentials(env_file), connection_timeout=10)
     try:
-        with driver.session(database=target.database, default_access_mode=READ_ACCESS) as session:
+        with driver.session(database=database, default_access_mode=READ_ACCESS) as session:
             data = session.run("RETURN 1").consume().database
-            if data != target.database:
+            if data != database:
                 raise ValueError("Neo4j connection resolved to a different database")
         return driver
     except BaseException:
@@ -197,27 +221,61 @@ def changed_payload(previous, target):
 
 
 def run_batches(tx, query, rows, bar):
-    for start in range(0, len(rows), 100):
-        batch = rows[start:start+100]
+    for start in range(0, len(rows), APPEND_BATCH_ROWS):
+        batch = rows[start:start+APPEND_BATCH_ROWS]
         matched = tx.run(query, rows=batch, ns=NAMESPACE).single(strict=True)["n"]
         if matched != len(batch):
             raise ValueError("Neo4j mutation did not match its planned keys")
         bar.update(len(batch))
 
 
-def publish_append(driver, database, previous, target):
+def property_patch(row, before):
+    if before is None:
+        return row
+    old, new = before["properties"], row["properties"]
+    return row | {"properties": {"key": new["key"]} |
+                  {name: new.get(name) for name in old.keys() | new.keys() if old.get(name) != new.get(name)}}
+
+
+def append_properties(previous, target):
     remove_nodes, remove_edges, put_nodes, put_edges = changed_payload(previous, target)
+    nodes = [property_patch(row, previous["nodes"].get(key)) for key, row in put_nodes.items()]
+    edges = [property_patch(row, previous["edges"].get(key) if key not in remove_edges else None)
+             for key, row in put_edges.items()]
+    # Бюджет размера параметров и старых значений для удаления. Это нижняя
+    # оценка: системная память транзакции Neo4j включает блокировки и индексы.
+    estimated = sum(len(graph.dumps(row).encode("utf-8"))
+                    for group in (remove_nodes.values(), remove_edges.values(), nodes, edges) for row in group)
+    return remove_nodes, remove_edges, nodes, edges, estimated
+
+
+def publish_append(driver, database, previous, target):
+    remove_nodes, remove_edges, put_nodes, put_edges, estimated = append_properties(previous, target)
     size = sum(map(len, (remove_nodes, remove_edges, put_nodes, put_edges)))
 
-    def transaction(tx):
-        marker = tx.run(
-            "MATCH (n:RELEXDocument {key:$key, namespace:$ns}) RETURN n.scv2_generation AS generation",
-            key=previous["anchor"], ns=NAMESPACE).single(strict=True)["generation"]
+    def generation(tx, lock=False):
+        locking = "SET n._scv2_append_lock = true REMOVE n._scv2_append_lock " if lock else ""
+        return tx.run("MATCH (n:RELEXDocument {key:$key, namespace:$ns}) " + locking +
+                      "RETURN n.scv2_generation AS generation", key=previous["anchor"],
+                      ns=NAMESPACE).single(strict=True)["generation"]
+
+    def preflight(tx):
+        marker = generation(tx)
         if marker == target["generation"]:
             return dict(status="PASS", mutations=0, **verify(tx, target))
         if marker != previous["generation"]:
             raise ValueError("Neo4j is not at the parent generation")
+        if estimated > APPEND_MAX_BYTES:
+            raise AppendBudgetExceeded("Neo4j atomic append budget exceeded; use smaller sequential generations")
         verify(tx, previous)
+        return None
+
+    def transaction(tx):
+        marker = generation(tx, lock=True)
+        if marker == target["generation"]:
+            return dict(status="PASS", mutations=0, **verify(tx, target))
+        if marker != previous["generation"]:
+            raise ValueError("Neo4j is not at the parent generation")
         with tqdm(total=size, desc="Neo4j atomic append", unit="object") as bar:
             run_batches(tx, "UNWIND $rows AS key MATCH ()-[r:HAS_SHARED_CONCEPT {key:key, namespace:$ns}]->() "
                         "DELETE r RETURN count(r) AS n", sorted(remove_edges), bar)
@@ -225,18 +283,21 @@ def publish_append(driver, database, previous, target):
                         "DELETE n RETURN count(n) AS n", sorted(remove_nodes), bar)
             for kind in graph.LABELS:
                 run_batches(tx, f"UNWIND $rows AS row MERGE (n:{kind} {{key:row.properties.key,namespace:$ns}}) "
-                            "SET n = row.properties RETURN count(n) AS n",
-                            [row for row in put_nodes.values() if row["label"] == kind], bar)
+                            "SET n += row.properties RETURN count(n) AS n",
+                            [row for row in put_nodes if row["label"] == kind], bar)
             for kind in V2_RELATIONSHIP_TYPES:
                 head, tail = graph.EDGE_LABELS[kind]
                 run_batches(tx, f"UNWIND $rows AS row MATCH (a:{head} {{key:row.head,namespace:$ns}}),"
                             f"(b:{tail} {{key:row.tail,namespace:$ns}}) "
                             f"MERGE (a)-[r:{kind} {{key:row.properties.key,namespace:$ns}}]->(b) "
-                            "SET r = row.properties RETURN count(r) AS n",
-                            [row for row in put_edges.values() if row["type"] == kind], bar)
+                            "SET r += row.properties RETURN count(r) AS n",
+                            [row for row in put_edges if row["type"] == kind], bar)
         return dict(status="PASS", mutations=size, **verify(tx, target))
 
     with driver.session(database=database) as session:
+        existing = session.execute_read(preflight)
+        if existing is not None:
+            return existing
         result = session.execute_write(transaction)
         if session.execute_read(verify, target) != {key: result[key] for key in ("counts", "readback")}:
             raise ValueError("Neo4j read-back changed after append commit")

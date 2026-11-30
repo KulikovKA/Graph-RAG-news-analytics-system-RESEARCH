@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import inspect
 import json
 from pathlib import Path
+import sys
 from time import perf_counter
 
 from tqdm import tqdm
@@ -12,12 +13,12 @@ import benchmark_contextual_shared_concepts as historical
 import build_corpus_graph as old
 import build_relex_graphs as relex
 from cgraph.ner_v2.io import read_documents
-from cgraph.shared_concepts_v2 import Config, EE, MODEL, WINDOW, digest
+from cgraph.shared_concepts_v2 import Config, EE, MODEL, WINDOW, Entity, digest
 from relex_experiment import MemorySampler
 from run_shared_concepts_v2 import read_configuration
 from shared_concepts_v2_pipeline import (
-    EXPECTED_EE, PREVIOUS_RUN, RESEARCH_GRAPH_NAMESPACE, REVISION, ROOT, ResourceBudget, check_windows,
-    frozen_corpus, load_checked, read_entity_bundle, resolved_profiles, vectorize,
+    EXPECTED_EE, FROZEN_MANIFEST, PREVIOUS_RUN, RESEARCH_GRAPH_NAMESPACE, REVISION, ROOT, ResourceBudget,
+    check_windows, frozen_corpus, load_checked, read_entity_bundle, resolved_profiles, vector_recipe, vectorize,
 )
 
 APPROVED = ROOT / "config/shared_concepts_v2_approved.json"
@@ -113,6 +114,22 @@ def delta_identity(folder):
     return dict(base_generation=manifest["base_generation"], input_sha256=actual)
 
 
+def check_delta_recipe(expected, actual, platform=sys.platform):
+    if actual == expected:
+        return
+    # В Linux штатный wheel PyTorch из uv.lock имеет суффикс +cpu. Допускаем
+    # только этот суффикс того же релиза; остальные поля рецепта сравниваем точно.
+    versions = actual["versions"]
+    if (platform == "linux" and versions["torch"] == expected["versions"]["torch"] + "+cpu"
+            and actual | {"versions": versions | {"torch": versions["torch"].removesuffix("+cpu")}} == expected):
+        return
+    raise ValueError("Delta E5 recipe differs from the pinned base recipe")
+
+
+def runtime_vector_recipe():
+    return vector_recipe(old.read(FROZEN_MANIFEST)["identity"]["model_files_sha256"])
+
+
 def delta_inputs(folder, identity, previous, base, model, cache, threads, max_seconds, max_rss):
     if identity["base_generation"] != base["generation"]:
         raise ValueError("Delta was prepared for a different parent generation")
@@ -133,6 +150,7 @@ def delta_inputs(folder, identity, previous, base, model, cache, threads, max_se
                   mapping=old_er["mapping"] | resolution["mapping"],
                   relations=old_er["relations"] + resolution["relations"])
     recipe = previous.metadata["recipe"]
+    runtime = None
     if "entities.json" in identity["input_sha256"]:
         vectors = sorted(read_entity_bundle(folder/"entities.json"), key=lambda e: e.entity_id)
         ordered = sorted(profiles, key=lambda p: p["entity_id"])
@@ -140,16 +158,22 @@ def delta_inputs(folder, identity, previous, base, model, cache, threads, max_se
             raise ValueError("Delta V2 vector provenance or pinned recipe differs")
         check_windows(ordered, [dict(entity_id=e.entity_id, contexts=json.loads(e.windows_json))
                                 for e in vectors], docs)
-    else:
+    elif profiles:
         if model is None:
             raise ValueError("Provide precomputed entities.json or --e5-model for new documents")
         with MemorySampler() as sampler:
             budget = ResourceBudget(sampler, perf_counter(), max_seconds, max_rss)
             vectors, metadata = vectorize(profiles, docs, model, cache, threads, budget)
-        if metadata["recipe"] != recipe:
-            raise ValueError("Delta E5 recipe differs from the pinned base recipe")
+        actual = metadata["recipe"]
+        check_delta_recipe(recipe, actual)
+        runtime = actual["versions"]
+        if actual != recipe:
+            vectors = [Entity.create(e.profile, json.loads(e.windows_json), e.vectors, digest(recipe)) for e in vectors]
+    else:
+        vectors = []
     if delta_identity(folder) != identity:
         raise ValueError("Delta changed while preparing inputs")
     return Inputs(dict(documents=all_docs, resolution=merged),
                   previous.entities + vectors,
-                  dict(recipe=recipe, research_graph=RESEARCH_GRAPH_NAMESPACE, delta=identity))
+                  dict(recipe=recipe, research_graph=RESEARCH_GRAPH_NAMESPACE, delta=identity)
+                  | (dict(delta_embedding_runtime=runtime) if runtime is not None else {}))
