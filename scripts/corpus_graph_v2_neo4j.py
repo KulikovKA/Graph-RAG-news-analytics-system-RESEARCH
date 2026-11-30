@@ -24,6 +24,7 @@ BOOTSTRAP_WORKERS = 4
 V2_RELATIONSHIP_TYPES = ("RELEX_MENTIONS", "RELEX_REL", "HAS_SHARED_CONCEPT")
 APPEND_BATCH_ROWS = 50
 APPEND_MAX_BYTES = 64 * 1024**2
+CORPUS200_MAX_BYTES = 384 * 1024**2
 SHARED_DOCKER_URI = "bolt://neo4j:7687"
 
 
@@ -45,6 +46,15 @@ class Target:
     def record(self):
         # Разрешение проверяется при каждом запуске и не меняет идентичность цели resume.
         return dict(uri=self.uri, database=self.database, container=self.container)
+
+
+CORPUS200_TARGET = Target("bolt://127.0.0.1:27687", "neo4j", "article-tracking-corpus200-neo4j-1")
+
+
+def connect_corpus200_docker(target):
+    if target != CORPUS200_TARGET:
+        raise ValueError("Corpus200 requires its dedicated Neo4j")
+    return _connect("bolt://corpus200-neo4j:7687", target.database, None)
 
 
 def docker_container(name):
@@ -220,13 +230,15 @@ def changed_payload(previous, target):
     return remove_nodes, remove_edges, put_nodes, put_edges
 
 
-def run_batches(tx, query, rows, bar):
+def run_batches(tx, query, rows, bar, progress=None):
     for start in range(0, len(rows), APPEND_BATCH_ROWS):
         batch = rows[start:start+APPEND_BATCH_ROWS]
         matched = tx.run(query, rows=batch, ns=NAMESPACE).single(strict=True)["n"]
         if matched != len(batch):
             raise ValueError("Neo4j mutation did not match its planned keys")
         bar.update(len(batch))
+        if progress is not None:
+            progress("publish", bar.n, bar.total)
 
 
 def property_patch(row, before):
@@ -249,8 +261,16 @@ def append_properties(previous, target):
     return remove_nodes, remove_edges, nodes, edges, estimated
 
 
-def publish_append(driver, database, previous, target):
-    remove_nodes, remove_edges, put_nodes, put_edges, estimated = append_properties(previous, target)
+def publish_append(driver, database, previous, target, *, max_bytes=None, progress=None):
+    if max_bytes is None:
+        max_bytes = APPEND_MAX_BYTES
+    if previous is None:
+        remove_nodes, remove_edges = {}, {}
+        put_nodes, put_edges = list(target["nodes"].values()), list(target["edges"].values())
+        estimated = sum(len(graph.dumps(row).encode("utf-8"))
+                        for rows in (put_nodes, put_edges) for row in rows)
+    else:
+        remove_nodes, remove_edges, put_nodes, put_edges, estimated = append_properties(previous, target)
     size = sum(map(len, (remove_nodes, remove_edges, put_nodes, put_edges)))
 
     def generation(tx, lock=False):
@@ -260,38 +280,50 @@ def publish_append(driver, database, previous, target):
                       ns=NAMESPACE).single(strict=True)["generation"]
 
     def preflight(tx):
+        if previous is None:
+            actual = isolated(tx)
+            if not actual["nodes"] and not actual["relationships"]:
+                if estimated > max_bytes:
+                    raise AppendBudgetExceeded("Corpus200 bootstrap exceeds its transaction budget")
+                return None
+            return dict(status="PASS", mutations=0, **verify(tx, target))
         marker = generation(tx)
         if marker == target["generation"]:
             return dict(status="PASS", mutations=0, **verify(tx, target))
         if marker != previous["generation"]:
             raise ValueError("Neo4j is not at the parent generation")
-        if estimated > APPEND_MAX_BYTES:
+        if estimated > max_bytes:
             raise AppendBudgetExceeded("Neo4j atomic append budget exceeded; use smaller sequential generations")
         verify(tx, previous)
         return None
 
     def transaction(tx):
-        marker = generation(tx, lock=True)
-        if marker == target["generation"]:
-            return dict(status="PASS", mutations=0, **verify(tx, target))
-        if marker != previous["generation"]:
-            raise ValueError("Neo4j is not at the parent generation")
+        if previous is None:
+            replay = preflight(tx)
+            if replay is not None:
+                return replay
+        else:
+            marker = generation(tx, lock=True)
+            if marker == target["generation"]:
+                return dict(status="PASS", mutations=0, **verify(tx, target))
+            if marker != previous["generation"]:
+                raise ValueError("Neo4j is not at the parent generation")
         with tqdm(total=size, desc="Neo4j atomic append", unit="object") as bar:
             run_batches(tx, "UNWIND $rows AS key MATCH ()-[r:HAS_SHARED_CONCEPT {key:key, namespace:$ns}]->() "
-                        "DELETE r RETURN count(r) AS n", sorted(remove_edges), bar)
+                        "DELETE r RETURN count(r) AS n", sorted(remove_edges), bar, progress)
             run_batches(tx, "UNWIND $rows AS key MATCH (n:RELEXConcept {key:key, namespace:$ns}) "
-                        "DELETE n RETURN count(n) AS n", sorted(remove_nodes), bar)
+                        "DELETE n RETURN count(n) AS n", sorted(remove_nodes), bar, progress)
             for kind in graph.LABELS:
                 run_batches(tx, f"UNWIND $rows AS row MERGE (n:{kind} {{key:row.properties.key,namespace:$ns}}) "
                             "SET n += row.properties RETURN count(n) AS n",
-                            [row for row in put_nodes if row["label"] == kind], bar)
+                            [row for row in put_nodes if row["label"] == kind], bar, progress)
             for kind in V2_RELATIONSHIP_TYPES:
                 head, tail = graph.EDGE_LABELS[kind]
                 run_batches(tx, f"UNWIND $rows AS row MATCH (a:{head} {{key:row.head,namespace:$ns}}),"
                             f"(b:{tail} {{key:row.tail,namespace:$ns}}) "
                             f"MERGE (a)-[r:{kind} {{key:row.properties.key,namespace:$ns}}]->(b) "
                             "SET r += row.properties RETURN count(r) AS n",
-                            [row for row in put_edges if row["type"] == kind], bar)
+                            [row for row in put_edges if row["type"] == kind], bar, progress)
         return dict(status="PASS", mutations=size, **verify(tx, target))
 
     with driver.session(database=database) as session:

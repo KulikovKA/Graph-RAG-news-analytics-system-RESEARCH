@@ -149,18 +149,24 @@ def saved_payload(folder, expected=None):
     return payload
 
 
-def build_prepared(folder, inputs, config, options, parent_folder, parent_payload):
+def build_prepared(folder, inputs, config, options, parent_folder, parent_payload, *, corpus200=False):
     output = folder / CATALOG
     base = load_checked(parent_folder / CATALOG / "catalog.json") if parent_folder else None
     if (folder / "payload.json").exists():
         return saved_payload(folder)
+    metadata = inputs.metadata
+    if corpus200:
+        metadata = {key: value for key, value in metadata.items()
+                    if key != "delta_embedding_runtime_metrics"}
     run_catalog(inputs.entities, config, RESEARCH_CATALOG_NAMESPACE, output,
-                metadata=inputs.metadata, base=base, regression=base is None, **options)
+                metadata=metadata, base=base, regression=base is None and not corpus200, **options)
+    del base
     catalog = load_checked(output / "catalog.json")
     if sha(output / "memberships.json") != catalog["memberships_sha256"]:
         raise ValueError("File catalog membership export checksum mismatch")
     payload = assemble(inputs, catalog, load_checked(output / "memberships.json"),
-                       sha(output / "catalog.json"), parent=parent_payload, frozen=base is None)
+                       sha(output / "catalog.json"), parent=parent_payload,
+                       frozen=parent_folder is None and not corpus200)
     write_checked(folder / "payload.json", payload)
     return payload
 
@@ -171,12 +177,16 @@ def graph_request(target, input_plan):
 
 
 def run_graph(driver, target, output, config, options, *, delta=None, model=None,
-              workers=publication.BOOTSTRAP_WORKERS, progress=None):
+              workers=publication.BOOTSTRAP_WORKERS, progress=None, corpus200_order=None,
+              publish_progress=None):
     """Файловый указатель меняется после точного подтверждения Neo4j."""
     output.mkdir(parents=True, exist_ok=True)
     current_path = output / "CURRENT.json"
     pending_path = output / "PENDING.json"
     input_plan = delta_identity(delta) if delta is not None else None
+    corpus200 = corpus200_order is not None
+    if corpus200 and (target != publication.CORPUS200_TARGET or input_plan is None):
+        raise ValueError("Corpus200 requires a prepared batch and its dedicated Neo4j")
     request = graph_request(target, input_plan)
     progress = progress or (lambda stage: None)
     with FileLock(output / ".lock", timeout=0):
@@ -193,14 +203,14 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                 verified = session.execute_read(publication.verify, payload)
             pending_path.unlink(missing_ok=True)
             return dict(status="PASS", mutations=0, **verified)
-        if (current is None) != (delta is None):
+        if not corpus200 and (current is None) != (delta is None):
             raise ValueError("Build Corpus100 first, then publish only new documents supplied by --delta")
         with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
             session.execute_read(publication.isolated)
-        if current and input_plan["base_generation"] != current["generation"]:
+        if input_plan is not None and input_plan["base_generation"] != (current and current["generation"]):
             raise ValueError("Delta parent generation differs from CURRENT")
         parent_folder = generations / current["request"] if current else None
-        parent_payload = saved_payload(parent_folder, current) if current else None
+        parent_payload = None
         folder = generations / request
         folder.mkdir(parents=True, exist_ok=True)
         if pending is None:
@@ -210,7 +220,16 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             if parent_folder:
                 def prepare():
                     return delta_inputs(delta, input_plan, stored_inputs(parent_folder, current["request"]),
-                                        load_checked(parent_folder / CATALOG / "catalog.json"),
+                                        {"generation": current["generation"]},
+                                        model, output / "vector_cache", options["threads"],
+                                        options["max_seconds"], options["max_rss"])
+            elif corpus200:
+                def prepare():
+                    from corpus_graph_v2_inputs import runtime_vector_recipe
+
+                    empty = Inputs(dict(documents={}, resolution=dict(entities={}, mapping={}, relations=[])),
+                                   [], dict(recipe=runtime_vector_recipe()))
+                    return delta_inputs(delta, input_plan, empty, {"generation": None},
                                         model, output / "vector_cache", options["threads"],
                                         options["max_seconds"], options["max_rss"])
             else:
@@ -220,18 +239,40 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             progress("embeddings")
             inputs = prepare_inputs(folder, request, prepare)
             progress("shared_concepts")
-            payload = build_prepared(folder, inputs, config, options, parent_folder, parent_payload)
+            if corpus200:
+                actual = {key: doc["text_sha256"] for key, doc in inputs.source["documents"].items()}
+                if actual != dict(corpus200_order):
+                    raise ValueError("Prepared graph documents differ from the Corpus200 prefix")
+            parent_header = current if corpus200 else None
+            if current and (not corpus200 or not {"anchor", "fingerprint"} <= current.keys()):
+                parent_payload = saved_payload(parent_folder, current)
+                parent_header = {key: parent_payload[key] for key in ("anchor", "fingerprint")}
+                if corpus200:
+                    parent_payload = None
+            payload = build_prepared(folder, inputs, config, options, parent_folder, parent_header,
+                                     corpus200=corpus200)
+            del inputs
             progress("validation")
-            if parent_payload:
+            if corpus200 and current:
+                parent_payload = saved_payload(parent_folder, current)
+            if parent_payload and not corpus200:
                 publication.changed_payload(parent_payload, payload)
             progress("publish")
-            if parent_payload:
+            if corpus200:
+                result = publication.publish_append(
+                    driver, target.database, parent_payload, payload, max_bytes=publication.CORPUS200_MAX_BYTES,
+                    progress=publish_progress)
+            elif parent_payload:
                 result = publication.publish_append(driver, target.database, parent_payload, payload)
             else:
                 result = publication.bootstrap(driver, target.database, payload, workers=workers)
             write_checked(folder / "verification.json", result | dict(verified_at=stamp()))
-            write_checked(current_path, dict(request=request, generation=payload["generation"],
-                                             payload_sha256=sha(folder / "payload.json"), target=target.record()))
+            marker = dict(request=request, generation=payload["generation"],
+                          payload_sha256=sha(folder / "payload.json"), target=target.record())
+            if corpus200:
+                marker.update(anchor=payload["anchor"], fingerprint=payload["fingerprint"],
+                              documents=len(corpus200_order))
+            write_checked(current_path, marker)
             pending_path.unlink()
             return result
         except (Exception, KeyboardInterrupt) as exc:

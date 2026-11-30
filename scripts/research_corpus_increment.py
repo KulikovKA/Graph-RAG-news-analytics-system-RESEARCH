@@ -16,7 +16,7 @@ from tqdm import tqdm
 import build_corpus_graph as upstream
 import corpus_graph_v2 as v2
 import corpus_graph_v2_neo4j as publication
-from cgraph.ner_v2.io import validate_document, write_jsonl
+from cgraph.ner_v2.io import read_documents, validate_document, write_jsonl
 from cgraph.ner_v2.openalex import SELECT, OpenAlexClient, source_record
 from corpus_graph_v2_inputs import (
     ResourceBudgetExceeded,
@@ -29,6 +29,9 @@ from shared_concepts_v2_pipeline import load_checked, source_identity, write_che
 
 
 BASELINE_DOCUMENTS = 130
+CORPUS200_OUTPUT = upstream.ROOT / "artifacts/corpus200_shared_concepts_v2"
+CORPUS200_MANIFEST = upstream.ROOT / "config/corpus200_manifest.json"
+CORPUS200_DOCUMENTS = upstream.ROOT / "data/corpus200/documents.jsonl"
 TOPIC_ID = re.compile(r"T[0-9]{1,15}")
 JOB_ID = re.compile(r"[a-f0-9]{64}")
 PAGE_SIZE = 50
@@ -370,6 +373,97 @@ def discovery_metrics(state):
     }
 
 
+def corpus200_documents():
+    manifest = load_checked(CORPUS200_MANIFEST)
+    if manifest["dataset"] != "Corpus200" or upstream.sha(CORPUS200_DOCUMENTS) != manifest["documents_sha256"]:
+        raise ValueError("Corpus200 snapshot differs from the pinned manifest")
+    documents = read_documents(CORPUS200_DOCUMENTS)
+    keys = [(doc["document_id"], doc["text_sha256"]) for doc in documents]
+    expected = [(item["document_id"], item["text_sha256"]) for item in manifest["order"]]
+    if len(keys) != 200 or len({key[0] for key in keys}) != 200 or keys != expected:
+        raise ValueError("Corpus200 document order or identities differ")
+    return documents
+
+
+def corpus200_operation(job, batch, workers, options, *, connect, e5_model=E5, emit=lambda *_: None):
+    if not JOB_ID.fullmatch(job) or type(batch) is not int or not 1 <= batch <= 4:
+        raise ValueError("Invalid Corpus200 job or batch")
+    output = CORPUS200_OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
+    with FileLock(output / ".increment.lock", timeout=0):
+        folder = output / "increments" / job
+        folder.mkdir(parents=True, exist_ok=True)
+        policy = dict(batch=batch, count=50, workers=workers, resource_limits=options,
+                      manifest_sha256=upstream.sha(CORPUS200_MANIFEST), approved_sha256=upstream.sha(v2.APPROVED))
+        result_path = folder / "result.json"
+        if result_path.is_file():
+            result = load_checked(result_path)
+            if result["configuration"] != policy:
+                raise ValueError("Completed run has different configuration")
+            return result
+        report = Report(folder / "progress.json", policy, emit)
+        try:
+            target = publication.CORPUS200_TARGET
+            marker_path = output / "CURRENT.json"
+            current = load_checked(marker_path) if marker_path.is_file() else None
+            lower, upper = 50 * (batch - 1), 50 * batch
+            documents = corpus200_documents()
+            delta = folder / "delta"
+            plan = delta_identity(delta) if (delta / "manifest.json").is_file() else None
+            request = v2.graph_request(target, plan) if plan else None
+            replay = current is not None and request == current["request"]
+            if current is not None and current["target"] != target.record():
+                raise ValueError("Invalid Corpus200 target")
+            if (current["documents"] if current else 0) != (upper if replay else lower):
+                raise ValueError("Corpus200 batches must run in order")
+            pending = output / "PENDING.json"
+            if pending.is_file() and load_checked(pending)["request"] != request:
+                raise ValueError("Resume the pending Corpus200 batch")
+            parent = plan["base_generation"] if replay else current and current["generation"]
+            report.enter("discovery")
+            batch_docs = list(tqdm(documents[lower:upper], desc="Corpus200", unit="doc"))
+            report.progress("discovery", 50, 50)
+            with connect(target) as driver:
+                if plan is None:
+                    with driver.session(database=target.database) as session:
+                        actual = session.execute_read(publication.isolated)
+                    if actual["nodes"].get("RELEXDocument", 0) != lower or (not lower and any(actual.values())):
+                        raise ValueError("Unexpected Corpus200 Neo4j baseline")
+                    if current:
+                        check_runtime(output / "generations" / current["request"], e5_model)
+                    config = upstream.configure(options["threads"])
+                    config["workers"] = workers
+                    delta = prepare_delta(folder, parent, batch_docs, config, workers, report)
+                verified = v2.run_graph(
+                    driver, target, output, v2.approved_config(), options, delta=delta, model=e5_model,
+                    progress=report.enter,
+                    corpus200_order=[(doc["document_id"], doc["text_sha256"]) for doc in documents[:upper]],
+                    publish_progress=report.progress,
+                )
+            report.enter("validation")
+            counts = verified["counts"]
+            if counts["nodes"].get("RELEXDocument") != upper or counts["relationships"].get("SIMILAR_TO"):
+                raise ValueError("Unexpected published Corpus200 graph")
+            report.progress("validation", upper, upper)
+            report.values.update(generation=load_checked(marker_path)["generation"], metrics=dict(
+                documents_new=50, documents_total=upper,
+                entities_total=counts["nodes"].get("RELEXEntity", 0),
+                relations_total=counts["relationships"].get("RELEX_REL", 0),
+                concepts_total=counts["nodes"].get("RELEXConcept", 0),
+                memberships_total=counts["relationships"].get("HAS_SHARED_CONCEPT", 0),
+            ))
+            report.save("complete")
+            write_checked(result_path, report.values)
+            return report.values
+        except (Exception, KeyboardInterrupt) as error:
+            detail = safe_failure(error, report.stage)
+            report.values["errors"] += 1
+            report.values["failure"] = detail
+            report.save("failed")
+            write_checked(folder / "failure.json", detail)
+            raise
+
+
 def safe_failure(error, stage):
     failure = {
         "stage": stage,
@@ -400,6 +494,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--job", help="Стабильный SHA-256 ключ запуска")
     parser.add_argument("--count", type=int)
+    parser.add_argument("--corpus200-batch", type=int, choices=range(1, 5))
     parser.add_argument("--topics", nargs="+")
     parser.add_argument("--preflight", action="store_true", help="Локальная сверка среды без модели, API и Neo4j")
     parser.add_argument("--workers", type=int, default=2)
@@ -420,18 +515,25 @@ def main():
             return 0
         if args.job is None:
             raise ValueError("Expected a job identifier")
-        config = settings(args.count, args.topics, args.workers, args.threads, args.max_pages)
         options = limits(args)
         if args.docker and args.neo4j_env is not None:
             raise ValueError("Docker requires injected credentials")
         connect = publication.connect_shared_docker if args.docker else lambda target: publication.connect(
             target, args.neo4j_env)
         print("ПРЕДУПРЕЖДЕНИЕ: РУЧНОЙ ЗАПУСК МОЖЕТ ЗАНЯТЬ ПРОДОЛЖИТЕЛЬНОЕ ВРЕМЯ.", flush=True)
+        if args.corpus200_batch:
+            if not args.docker or args.count is not None or args.topics is not None or not 1 <= args.workers <= 2:
+                raise ValueError("Corpus200 runs only with the dedicated Docker service and frozen inputs")
+            corpus200_operation(args.job, args.corpus200_batch, args.workers, options,
+                                connect=publication.connect_corpus200_docker, e5_model=args.e5_model, emit=emit)
+            return 0
+        config = settings(args.count, args.topics, args.workers, args.threads, args.max_pages)
         operation(args.job, config, options, connect=connect, e5_model=args.e5_model, emit=emit)
         return 0
     except (Exception, KeyboardInterrupt) as error:
         try:
-            failure = load_checked(v2.OUTPUT / "increments" / args.job / "failure.json")
+            output = CORPUS200_OUTPUT if args.corpus200_batch else v2.OUTPUT
+            failure = load_checked(output / "increments" / args.job / "failure.json")
         except (OSError, ValueError, KeyError, TypeError):
             failure = safe_failure(error, "preflight")
         fields = " ".join(
