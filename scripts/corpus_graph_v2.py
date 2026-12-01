@@ -118,6 +118,11 @@ def assemble(inputs, catalog, memberships, catalog_sha256, *, parent=None, froze
     projected = concept_projection(inputs, catalog, memberships)
     nodes, edges = graph.build_payload(namespace, fingerprint, source["documents"],
                                        source["resolution"], (), projected)
+    if namespace.startswith("corpus500_"):
+        # Отдельное поле даёт каждому корпусу собственный индекс без общих DDL.
+        for rows in (nodes, edges):
+            for row in rows.values():
+                row["properties"][namespace + "_key"] = row["properties"]["key"]
     nodes[anchor]["properties"].update(scv2_generation=catalog["generation"], scv2_catalog_sha256=catalog_sha256)
     expected = publication.count_payload(nodes, edges)
     if frozen:
@@ -151,7 +156,8 @@ def saved_payload(folder, expected=None, *, catalog_check=None):
     return payload
 
 
-def build_prepared(folder, inputs, config, options, parent_folder, parent_payload, *, corpus200=False):
+def build_prepared(folder, inputs, config, options, parent_folder, parent_payload, *, corpus200=False,
+                   namespace=None):
     output = folder / CATALOG
     if (folder / "payload.json").exists():
         return saved_payload(folder)
@@ -160,7 +166,7 @@ def build_prepared(folder, inputs, config, options, parent_folder, parent_payloa
     if corpus200:
         metadata = {key: value for key, value in metadata.items()
                     if key != "delta_embedding_runtime_metrics"}
-    run_catalog(inputs.entities, config, RESEARCH_CATALOG_NAMESPACE, output,
+    run_catalog(inputs.entities, config, f"research:{namespace}" if namespace else RESEARCH_CATALOG_NAMESPACE, output,
                 metadata=metadata, base=base, regression=base is None and not corpus200, **options)
     del base
     catalog = load_checked(output / "catalog.json")
@@ -168,30 +174,38 @@ def build_prepared(folder, inputs, config, options, parent_folder, parent_payloa
         raise ValueError("File catalog membership export checksum mismatch")
     payload = assemble(inputs, catalog, load_checked(output / "memberships.json"),
                        sha(output / "catalog.json"), parent=parent_payload,
-                       frozen=parent_folder is None and not corpus200)
+                       frozen=parent_folder is None and not corpus200, namespace=namespace or NAMESPACE)
     write_checked(folder / "payload.json", payload)
     return payload
 
 
-def graph_request(target, input_plan):
-    return digest(dict(target=target.record(), config=sha(APPROVED), delta=input_plan,
-                       relationship_types=publication.V2_RELATIONSHIP_TYPES))
+def graph_request(target, input_plan, namespace=None):
+    identity = dict(target=target.record(), config=sha(APPROVED), delta=input_plan,
+                    relationship_types=publication.V2_RELATIONSHIP_TYPES)
+    if namespace is not None:
+        identity["namespace"] = namespace
+    return digest(identity)
 
 
 def run_graph(driver, target, output, config, options, *, delta=None, model=None,
               workers=publication.BOOTSTRAP_WORKERS, progress=None, corpus200_order=None,
-              publish_progress=None, phase=None, checkpoint_dir=None):
+              publish_progress=None, phase=None, checkpoint_dir=None, namespace=None):
     """Файловый указатель меняется после точного подтверждения Neo4j."""
     output.mkdir(parents=True, exist_ok=True)
     current_path = output / "CURRENT.json"
     pending_path = output / "PENDING.json"
     input_plan = delta_identity(delta) if delta is not None else None
     corpus200 = corpus200_order is not None
+    if namespace is not None:
+        import re
+        if (not re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", namespace)
+                or not corpus200):
+            raise ValueError("An isolated Corpus500 namespace requires a pinned document prefix")
     if phase not in (None, "embeddings", "shared_concepts", "validation", "publish"):
         raise ValueError("Invalid graph phase")
     if corpus200 and (target != publication.CORPUS200_TARGET or input_plan is None):
         raise ValueError("Corpus200 requires a prepared batch and the shared Neo4j")
-    request = graph_request(target, input_plan)
+    request = graph_request(target, input_plan, namespace)
     progress = progress or (lambda stage: None)
     with FileLock(output / ".lock", timeout=0):
         current = load_checked(current_path) if current_path.exists() else None
@@ -206,14 +220,14 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                 return {"status": "PASS"}
             payload = saved_payload(generations / current["request"], current)
             with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
-                verified = session.execute_read(publication.verify, payload)
+                verified = session.execute_read(publication.verify, payload, namespace)
             pending_path.unlink(missing_ok=True)
             return dict(status="PASS", mutations=0, **verified)
         if not corpus200 and (current is None) != (delta is None):
             raise ValueError("Build Corpus100 first, then publish only new documents supplied by --delta")
         if phase in (None, "embeddings", "publish"):
             with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
-                session.execute_read(publication.isolated)
+                session.execute_read(publication.isolated, namespace)
         if input_plan is not None and input_plan["base_generation"] != (current and current["generation"]):
             raise ValueError("Delta parent generation differs from CURRENT")
         parent_folder = generations / current["request"] if current else None
@@ -264,7 +278,7 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                     parent_header = {key: parent_payload[key] for key in ("anchor", "fingerprint")}
                 catalog_options = options if checkpoint_dir is None else options | {"checkpoint_dir": checkpoint_dir}
                 payload = build_prepared(folder, inputs, config, catalog_options, parent_folder, parent_header,
-                                         corpus200=corpus200)
+                                         corpus200=corpus200, **(dict(namespace=namespace) if namespace else {}))
                 del inputs
                 if phase == "shared_concepts":
                     return {"status": "PASS"}
@@ -290,7 +304,7 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
             if corpus200:
                 result = publication.publish_append(
                     driver, target.database, parent_payload, payload, max_bytes=publication.CORPUS200_MAX_BYTES,
-                    progress=publish_progress)
+                    progress=publish_progress, **(dict(namespace=namespace) if namespace else {}))
             elif parent_payload:
                 result = publication.publish_append(
                     driver, target.database, parent_payload, payload, progress=publish_progress)
@@ -312,7 +326,7 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
                 # Смена размера запуска допустима только если read-back подтвердил откат.
                 try:
                     with driver.session(database=target.database, default_access_mode=publication.READ_ACCESS) as session:
-                        session.execute_read(publication.verify, parent_payload)
+                        session.execute_read(publication.verify, parent_payload, namespace)
                 except Exception:
                     pass
                 else:

@@ -150,7 +150,14 @@ def count_payload(nodes, edges):
                 relationships=dict(Counter(row["type"] for row in edges.values())))
 
 
-def counts(tx):
+def counts(tx, namespace=None):
+    if namespace is not None:
+        return dict(
+            nodes={r["labels"][0]: r["count"] for r in tx.run(
+                "MATCH (n {namespace:$ns}) RETURN labels(n) AS labels, count(n) AS count", ns=namespace)},
+            relationships={r["kind"]: r["count"] for r in tx.run(
+                "MATCH ()-[r {namespace:$ns}]->() RETURN type(r) AS kind, count(r) AS count", ns=namespace)},
+        )
     return dict(
         nodes={record["labels"][0] if len(record["labels"]) == 1 else tuple(record["labels"]): record["count"]
                for record in tx.run("MATCH (n) RETURN labels(n) AS labels, count(n) AS count")},
@@ -159,22 +166,54 @@ def counts(tx):
     )
 
 
-def isolated(tx):
-    snapshot = graph.outside_snapshot(tx, NAMESPACE)
+def isolated(tx, namespace=None):
+    if namespace is not None:
+        actual = counts(tx, namespace)
+        if actual["relationships"].keys() - set(V2_RELATIONSHIP_TYPES):
+            raise ValueError("Unexpected relationship types in corpus namespace")
+        return actual
+    # Старый Corpus200 допускает только явно разрешённые новые корпуса рядом.
+    # Остальные внешние данные по-прежнему запрещают историческую публикацию.
+    allowed = False
+    original = tx
+    class HistoricalIsolation:
+        def run(self, query, **kwargs):
+            rows = original.run(query, **kwargs)
+            def retained():
+                nonlocal allowed
+                for row in rows:
+                    ns = row["properties"].get("namespace", "")
+                    if re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", ns):
+                        allowed = True
+                    else:
+                        yield row
+            return retained()
+    snapshot = graph.outside_snapshot(HistoricalIsolation(), NAMESPACE)
     if snapshot["nodes"] or snapshot["relationships"]:
         raise ValueError("RESEARCH graph publication requires a database empty outside the V2 namespace")
-    actual = counts(tx)
+    actual = counts(tx, NAMESPACE) if allowed else counts(tx)
     unexpected = actual["relationships"].keys() - set(V2_RELATIONSHIP_TYPES)
     if unexpected:
         raise ValueError(f"Database contains relationship types outside the current V2 profile: {sorted(unexpected)}")
     return actual
 
 
-def verify(tx, payload):
-    actual = isolated(tx)
+def verify(tx, payload, namespace=None):
+    actual = isolated(tx, namespace)
     if actual != payload["expected"]:
         raise ValueError(f"Neo4j aggregate mismatch: expected {payload['expected']}; found {actual}")
-    checked, _ = graph.verify_neo4j(tx, NAMESPACE, payload["nodes"], payload["edges"])
+    if namespace is not None:
+        # Обёртка показывает фактически прочитанные строки, сохраняя исходную проверку.
+        original = tx
+        class ProgressTransaction:
+            def run(self, query, **kwargs):
+                rows = original.run(query, **kwargs)
+                if query in (graph.READ_NODES, graph.READ_EDGES):
+                    total = len(payload["nodes"] if query == graph.READ_NODES else payload["edges"])
+                    return tqdm(rows, total=total, desc="Validation read-back", unit="object")
+                return rows
+        tx = ProgressTransaction()
+    checked, _ = graph.verify_neo4j(tx, namespace or NAMESPACE, payload["nodes"], payload["edges"])
     return dict(counts=actual, readback=checked)
 
 
@@ -223,10 +262,10 @@ def changed_payload(previous, target):
     return remove_nodes, remove_edges, put_nodes, put_edges
 
 
-def run_batches(tx, query, rows, bar, progress=None):
+def run_batches(tx, query, rows, bar, progress=None, namespace=None):
     for start in range(0, len(rows), APPEND_BATCH_ROWS):
         batch = rows[start:start+APPEND_BATCH_ROWS]
-        matched = tx.run(query, rows=batch, ns=NAMESPACE).single(strict=True)["n"]
+        matched = tx.run(query, rows=batch, ns=namespace or NAMESPACE).single(strict=True)["n"]
         if matched != len(batch):
             raise ValueError("Neo4j mutation did not match its planned keys")
         bar.update(len(batch))
@@ -254,7 +293,7 @@ def append_properties(previous, target):
     return remove_nodes, remove_edges, nodes, edges, estimated
 
 
-def publish_append(driver, database, previous, target, *, max_bytes=None, progress=None):
+def publish_append(driver, database, previous, target, *, max_bytes=None, progress=None, namespace=None):
     if max_bytes is None:
         max_bytes = APPEND_MAX_BYTES
     if previous is None:
@@ -265,29 +304,37 @@ def publish_append(driver, database, previous, target, *, max_bytes=None, progre
     else:
         remove_nodes, remove_edges, put_nodes, put_edges, estimated = append_properties(previous, target)
     size = sum(map(len, (remove_nodes, remove_edges, put_nodes, put_edges)))
+    if namespace is not None:
+        if not re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", namespace):
+            raise ValueError("Invalid isolated corpus namespace")
+        for payload in (previous, target):
+            if payload is not None and any(
+                    row["properties"].get("namespace") != namespace
+                    for kind in ("nodes", "edges") for row in payload[kind].values()):
+                raise ValueError("Payload namespace differs from publication scope")
 
     def generation(tx, lock=False):
         locking = "SET n._scv2_append_lock = true REMOVE n._scv2_append_lock " if lock else ""
         return tx.run("MATCH (n:RELEXDocument {key:$key, namespace:$ns}) " + locking +
                       "RETURN n.scv2_generation AS generation", key=previous["anchor"],
-                      ns=NAMESPACE).single(strict=True)["generation"]
+                      ns=namespace or NAMESPACE).single(strict=True)["generation"]
 
     def preflight(tx):
         if previous is None:
-            actual = isolated(tx)
+            actual = isolated(tx, namespace)
             if not actual["nodes"] and not actual["relationships"]:
                 if estimated > max_bytes:
                     raise AppendBudgetExceeded("Corpus200 bootstrap exceeds its transaction budget")
                 return None
-            return dict(status="PASS", mutations=0, **verify(tx, target))
+            return dict(status="PASS", mutations=0, **verify(tx, target, namespace))
         marker = generation(tx)
         if marker == target["generation"]:
-            return dict(status="PASS", mutations=0, **verify(tx, target))
+            return dict(status="PASS", mutations=0, **verify(tx, target, namespace))
         if marker != previous["generation"]:
             raise ValueError("Neo4j is not at the parent generation")
         if estimated > max_bytes:
             raise AppendBudgetExceeded("Neo4j atomic append budget exceeded; use smaller sequential generations")
-        verify(tx, previous)
+        verify(tx, previous, namespace)
         return None
 
     def transaction(tx):
@@ -298,32 +345,42 @@ def publish_append(driver, database, previous, target, *, max_bytes=None, progre
         else:
             marker = generation(tx, lock=True)
             if marker == target["generation"]:
-                return dict(status="PASS", mutations=0, **verify(tx, target))
+                return dict(status="PASS", mutations=0, **verify(tx, target, namespace))
             if marker != previous["generation"]:
                 raise ValueError("Neo4j is not at the parent generation")
         with tqdm(total=size, desc="Neo4j atomic append", unit="object") as bar:
             run_batches(tx, "UNWIND $rows AS key MATCH ()-[r:HAS_SHARED_CONCEPT {key:key, namespace:$ns}]->() "
-                        "DELETE r RETURN count(r) AS n", sorted(remove_edges), bar, progress)
+                        "DELETE r RETURN count(r) AS n", sorted(remove_edges), bar, progress, namespace)
             run_batches(tx, "UNWIND $rows AS key MATCH (n:RELEXConcept {key:key, namespace:$ns}) "
-                        "DELETE n RETURN count(n) AS n", sorted(remove_nodes), bar, progress)
+                        "DELETE n RETURN count(n) AS n", sorted(remove_nodes), bar, progress, namespace)
             for kind in graph.LABELS:
                 run_batches(tx, f"UNWIND $rows AS row MERGE (n:{kind} {{key:row.properties.key,namespace:$ns}}) "
                             "SET n += row.properties RETURN count(n) AS n",
-                            [row for row in put_nodes if row["label"] == kind], bar, progress)
+                            [row for row in put_nodes if row["label"] == kind], bar, progress, namespace)
             for kind in V2_RELATIONSHIP_TYPES:
                 head, tail = graph.EDGE_LABELS[kind]
                 run_batches(tx, f"UNWIND $rows AS row MATCH (a:{head} {{key:row.head,namespace:$ns}}),"
                             f"(b:{tail} {{key:row.tail,namespace:$ns}}) "
                             f"MERGE (a)-[r:{kind} {{key:row.properties.key,namespace:$ns}}]->(b) "
                             "SET r += row.properties RETURN count(r) AS n",
-                            [row for row in put_edges if row["type"] == kind], bar, progress)
-        return dict(status="PASS", mutations=size, **verify(tx, target))
+                            [row for row in put_edges if row["type"] == kind], bar, progress, namespace)
+        return dict(status="PASS", mutations=size, **verify(tx, target, namespace))
 
     with driver.session(database=database) as session:
+        if namespace is not None:
+            for kind in graph.LABELS:
+                session.run(f"CREATE INDEX {namespace}_{kind.lower()} IF NOT EXISTS "
+                            f"FOR (n:{kind}) ON (n.{namespace}_key)").consume()
+            for kind in V2_RELATIONSHIP_TYPES:
+                session.run(f"CREATE INDEX {namespace}_{kind.lower()} IF NOT EXISTS "
+                            f"FOR ()-[r:{kind}]-() ON (r.{namespace}_key)").consume()
+        outside = session.execute_read(graph.outside_snapshot, namespace) if namespace is not None else None
         existing = session.execute_read(preflight)
         if existing is not None:
             return existing
         result = session.execute_write(transaction)
-        if session.execute_read(verify, target) != {key: result[key] for key in ("counts", "readback")}:
+        if session.execute_read(verify, target, namespace) != {key: result[key] for key in ("counts", "readback")}:
             raise ValueError("Neo4j read-back changed after append commit")
+        if namespace is not None and session.execute_read(graph.outside_snapshot, namespace) != outside:
+            raise ValueError("Another namespace changed during corpus append")
         return result
