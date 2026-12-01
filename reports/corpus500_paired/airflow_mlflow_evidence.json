@@ -1,0 +1,255 @@
+{
+  "dag_id": "research_corpus500_paired",
+  "run_id": "paired_smoke_20261201_v1",
+  "state": "success",
+  "tasks": {
+    "prepare_sources": "success",
+    "refresh_links": "success",
+    "shuffle_candidates": "success",
+    "download_pdfs": "success",
+    "export_pairs": "success",
+    "mlflow_logging": "success",
+    "verify_pairs": "success"
+  },
+  "task_log_evidence": [
+    "[2026-12-01T20:42:40.745+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=export_pairs count=5",
+    "[2026-12-01T20:37:37.319+0000] {research_corpus500_paired.py:107} INFO - Paired MLflow delivery=delivered run_key=9a4281f08d47a5d87960c2a9cc447bbab196604d90b9bee3fd72e1d27cfa37cf",
+    "[2026-12-01T20:42:47.484+0000] {research_corpus500_paired.py:157} INFO - Paired MLflow delivery=delivered run_key=9a4281f08d47a5d87960c2a9cc447bbab196604d90b9bee3fd72e1d27cfa37cf",
+    "[2026-12-01T20:40:33.770+0000] {research_corpus500_paired.py:157} INFO - Paired MLflow delivery=delivered run_key=9a4281f08d47a5d87960c2a9cc447bbab196604d90b9bee3fd72e1d27cfa37cf",
+    "[2026-12-01T20:40:32.018+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=verify_pairs count=5",
+    "[2026-12-01T20:42:45.604+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=verify_pairs count=5",
+    "[2026-12-01T20:42:21.664+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=prepare_sources count=5",
+    "[2026-12-01T20:42:33.708+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=shuffle_candidates count=5",
+    "[2026-12-01T20:40:19.346+0000] {research_corpus500_paired.py:95} INFO - Paired Paired valid PDFs: 100%|██████████| 5/5 [01:23<00:00, 10.57s/pdf, attempted=13, failed=9]",
+    "[2026-12-01T20:40:19.347+0000] {research_corpus500_paired.py:95} INFO - Paired Paired valid PDFs: 100%|██████████| 5/5 [01:23<00:00, 10.57s/pdf, attempted=14, failed=9]",
+    "[2026-12-01T20:40:19.347+0000] {research_corpus500_paired.py:95} INFO - Paired Paired valid PDFs: 100%|██████████| 5/5 [01:23<00:00, 16.78s/pdf, attempted=14, failed=9]",
+    "[2026-12-01T20:42:37.271+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=download_pdfs count=5",
+    "[2026-12-01T20:38:49.274+0000] {research_corpus500_paired.py:95} INFO - Paired OpenAlex PDF links: 100%|██████████| 20/20 [00:18<00:00,  1.15batch/s]",
+    "[2026-12-01T20:38:49.274+0000] {research_corpus500_paired.py:95} INFO - Paired OpenAlex PDF links: 100%|██████████| 20/20 [00:18<00:00,  1.06batch/s]",
+    "[2026-12-01T20:42:28.801+0000] {research_corpus500_paired.py:95} INFO - Paired PASS immutable replay stage=refresh_links count=5"
+  ],
+  "mlflow": {
+    "info": {
+      "run_uuid": "90287033f0ae4d7184d3c273ec5fc940",
+      "experiment_id": "1",
+      "run_name": "stylish-ant-310",
+      "user_id": "",
+      "status": "FINISHED",
+      "start_time": 1796157633587,
+      "end_time": 1796157633587,
+      "artifact_uri": "mlflow-artifacts:/1/90287033f0ae4d7184d3c273ec5fc940/artifacts",
+      "lifecycle_stage": "active",
+      "run_id": "90287033f0ae4d7184d3c273ec5fc940"
+    },
+    "data": {
+      "metrics": [
+        {
+          "key": "paired_attempted",
+          "value": 14,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_bytes_received",
+          "value": 39690479,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_candidate_domain_1",
+          "value": 107,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_candidate_domain_2",
+          "value": 204,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_candidate_domain_3",
+          "value": 177,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_candidate_domain_4",
+          "value": 159,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_candidates",
+          "value": 647,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_domain_1",
+          "value": 1,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_domain_2",
+          "value": 2,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_domain_3",
+          "value": 1,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_domain_4",
+          "value": 1,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_download_pdfs_seconds",
+          "value": 92.725125130999,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_failed",
+          "value": 9,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_http_attempts",
+          "value": 18,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_pdf_bytes",
+          "value": 39690479,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_prepare_sources_seconds",
+          "value": 0.6598529389993928,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_refresh_links_seconds",
+          "value": 19.707880633999594,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_retries",
+          "value": 4,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_shuffle_candidates_seconds",
+          "value": 1.3496816869992472,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_source_count",
+          "value": 1000,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_succeeded",
+          "value": 5,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "paired_success_rate",
+          "value": 0.35714285714285715,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "stages_failed",
+          "value": 0,
+          "timestamp": 1796157633587,
+          "step": 0
+        },
+        {
+          "key": "stages_succeeded",
+          "value": 1,
+          "timestamp": 1796157633587,
+          "step": 0
+        }
+      ],
+      "params": [
+        {
+          "key": "config_hash",
+          "value": "ad3b77c7951c707cbdc3881e57a612b91aab62c8670b71fd1c030ca0fc862b6f"
+        },
+        {
+          "key": "corpus_manifest_hash",
+          "value": "cee9926d2d677c168b100f17be57dcf0faa40a9e3d2e7a1b3e2740bbc9fd44f0"
+        },
+        {
+          "key": "dag_id",
+          "value": "research_corpus500_paired"
+        },
+        {
+          "key": "research_count",
+          "value": "5"
+        },
+        {
+          "key": "research_workers",
+          "value": "2"
+        },
+        {
+          "key": "run_id",
+          "value": "9a4281f08d47a5d87960c2a9cc447bbab196604d90b9bee3fd72e1d27cfa37cf"
+        },
+        {
+          "key": "schema_version",
+          "value": "1"
+        },
+        {
+          "key": "seed",
+          "value": "5002026"
+        },
+        {
+          "key": "source",
+          "value": "openalex"
+        }
+      ],
+      "tags": [
+        {
+          "key": "tracking_external_hash",
+          "value": "701d021adc79b2780531958cdf4664e98f9cd05a93fe09b8569a9b2bc8236f49"
+        },
+        {
+          "key": "mlflow.runName",
+          "value": "stylish-ant-310"
+        },
+        {
+          "key": "error_code",
+          "value": "none"
+        },
+        {
+          "key": "qa_status",
+          "value": "passed"
+        },
+        {
+          "key": "stage",
+          "value": "complete"
+        }
+      ]
+    },
+    "inputs": {},
+    "outputs": {}
+  }
+}

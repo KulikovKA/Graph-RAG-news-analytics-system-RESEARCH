@@ -1513,6 +1513,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pypdf"
+version = "7.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/7b/5dff016bef001c3556c5fdd7645ec80251b78bb496b049d2ab9ec497b087/pypdf-7.2.0.tar.gz", hash = "sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110", size = 7253070, upload-time = "2026-11-26T15:38:53.825Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl", hash = "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1", size = 428449, upload-time = "2026-11-26T15:38:52.262Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "8.3.5"
 source = { registry = "https://pypi.org/simple" }
@@ -1893,6 +1902,12 @@ dependencies = [
 benchmark = [
     { name = "gliner2", extra = ["local"] },
 ]
+corpus500-paired = [
+    { name = "filelock" },
+    { name = "pypdf" },
+    { name = "requests" },
+    { name = "tqdm" },
+]
 ner-v2 = [
     { name = "en-core-web-sm" },
     { name = "requests" },
@@ -1924,6 +1939,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "en-core-web-sm", marker = "extra == 'ner-v2'", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
+    { name = "filelock", marker = "extra == 'corpus500-paired'", specifier = "==4.2.4" },
     { name = "filelock", marker = "extra == 'ragas-corpus200'", specifier = "==4.2.4" },
     { name = "gliner", specifier = "==0.2.26" },
     { name = "gliner2", extras = ["local"], marker = "extra == 'benchmark'", specifier = "==2.1.0" },
@@ -1937,9 +1953,11 @@ requires-dist = [
     { name = "numpy", specifier = "==2.4.1" },
     { name = "psutil", specifier = "==7.2.2" },
     { name = "pydantic", marker = "extra == 'ragas-corpus200'", specifier = "==2.14.2" },
+    { name = "pypdf", marker = "extra == 'corpus500-paired'", specifier = "==7.2.0" },
     { name = "pytest", marker = "extra == 'test'", specifier = "==8.3.5" },
     { name = "ragas", marker = "extra == 'ragas-corpus200'", specifier = "==0.4.4" },
     { name = "rapidfuzz", marker = "extra == 'ragas-corpus200'", specifier = "==3.14.6" },
+    { name = "requests", marker = "extra == 'corpus500-paired'", specifier = "==2.34.2" },
     { name = "requests", marker = "extra == 'ner-v2'", specifier = "==2.34.2" },
     { name = "safetensors", specifier = "==0.7.0" },
     { name = "scikit-learn", specifier = "==1.8.0" },
@@ -1949,12 +1967,13 @@ requires-dist = [
     { name = "tokenizers", specifier = "==0.22.2" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = "==2.11.0" },
     { name = "torch", marker = "sys_platform == 'linux'", specifier = "==2.11.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "tqdm", marker = "extra == 'corpus500-paired'", specifier = "==4.70.1" },
     { name = "tqdm", marker = "extra == 'ner-v2'", specifier = "==4.70.1" },
     { name = "tqdm", marker = "extra == 'ragas-corpus200'", specifier = "==4.70.1" },
     { name = "tqdm", marker = "extra == 'relex'", specifier = "==4.70.1" },
     { name = "transformers", specifier = "==5.1.0" },
 ]
-provides-extras = ["test", "benchmark", "research", "ragas-corpus200", "relex", "ner-v2"]
+provides-extras = ["test", "benchmark", "research", "ragas-corpus200", "relex", "ner-v2", "corpus500-paired"]
 
 [[package]]
 name = "smart-open"

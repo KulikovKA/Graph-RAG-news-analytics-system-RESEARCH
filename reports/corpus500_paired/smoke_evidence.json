@@ -1,0 +1,219 @@
+{
+  "independent_verification": "PASS",
+  "airflow_run_id": "paired_smoke_20261201_v1",
+  "run_key": "9a4281f08d47a5d87960c2a9cc447bbab196604d90b9bee3fd72e1d27cfa37cf",
+  "manifest_sha256": "cee9926d2d677c168b100f17be57dcf0faa40a9e3d2e7a1b3e2740bbc9fd44f0",
+  "source_bindings_unchanged": true,
+  "exact_abstracts_and_pairing": true,
+  "independent_permutation_and_prefix": true,
+  "physical_pdf_files": 5,
+  "source_documents": 1000,
+  "statistics": {
+    "attempted": 14,
+    "bytes_received": 39690479,
+    "candidates": 647,
+    "failed": 9,
+    "failure_reasons": {
+      "html_response": 4,
+      "http_unavailable": 4,
+      "network_error": 5
+    },
+    "http_attempts": 18,
+    "licenses": {
+      "cc-by": 4,
+      "cc-by-sa": 1
+    },
+    "pdf_bytes": 39690479,
+    "retries": 4,
+    "source_count": 1000,
+    "succeeded": 5,
+    "success_rate": 0.35714285714285715
+  },
+  "domains": {
+    "1": 1,
+    "2": 2,
+    "3": 1,
+    "4": 1
+  },
+  "candidate_domains": {
+    "1": 107,
+    "2": 204,
+    "3": 177,
+    "4": 159
+  },
+  "stage_seconds": {
+    "download_pdfs": 92.725125130999,
+    "prepare_sources": 0.6598529389993928,
+    "refresh_links": 19.707880633999594,
+    "shuffle_candidates": 1.3496816869992472
+  },
+  "identity": {
+    "code_sha256": {
+      "common.py": "1b7a2bd9601d22bb86cc0c1d8824d3780d281a9b3b4bfc343352f8d4a3f6191b",
+      "corpus500.py": "3e3218251ced0707df513e4c2f4bb91697b2d6b7909d60210f26cc1b7a82f034",
+      "corpus500_paired.py": "e52caf89d479634cf944e7889f2d28af50cc6e4c8600b27ae48455c82306f374",
+      "io.py": "97d901ec70bf997ddbf86d2daf8a6468824a3dbbec23bbf297cd6f708b74ff53",
+      "openalex.py": "76bcc434608a9d1d4dd52fa96093a1598b1a3b6545e9162d8fa8c7c3fa917218"
+    },
+    "config": {
+      "seed": 5002026,
+      "smoke": true,
+      "target": 5,
+      "workers": 2
+    },
+    "dependencies": {
+      "filelock": "4.2.9",
+      "pypdf": "7.2.0",
+      "requests": "2.34.2",
+      "tqdm": "4.70.1"
+    },
+    "limits": {
+      "attempt_seconds": 120,
+      "batch_size": 50,
+      "http_retries": 2,
+      "max_locations": 5,
+      "max_pdf_bytes": 52428800
+    },
+    "python": "3.11.9",
+    "schema": "corpus500-paired-1",
+    "source_run": "6c9c88c39fee9e81d86ec4200fc08b9e0e5e0c647aa58003b6b6b0c94bdbf27c",
+    "sources": {
+      "corpora": {
+        "Corpus500-Balanced": {
+          "files_sha256": {
+            "documents.jsonl": "852e4a2b41656c7135b995ac1c40977f3aa8b7f5fe28344baf550d18064ea78c",
+            "openalex_metadata.jsonl": "ab60bc37b64c3672026b4410c9818a569a7e39a1b52a1832323816574d7bed8d"
+          },
+          "manifest_sha256": "3b3ccaff850028590a8069a09851e36bbdb8c42a1437590547469cf2b23fdae3"
+        },
+        "Corpus500-Random": {
+          "files_sha256": {
+            "documents.jsonl": "f3cf6ec47bda8bfc482816cef06cc5741b3bdfdbdf0334fb7518bcce8ff1ee7c",
+            "openalex_metadata.jsonl": "9282703c5fc2fc9da960bda59421b10018e6813e1ba49f83a2261a91457d75d1"
+          },
+          "manifest_sha256": "29912d551aedf28b2962fff660485c89cbb38479d6a2f81cd7dd4f4c214ee588"
+        }
+      },
+      "root_manifest_sha256": "5a6520eb3cf24517dfff9ea4e0e4157af7cf4f7054601904e05584a6159de81c",
+      "snapshot_sha256": "3760718bc88155d11d53f6046bf03cb79f53f83c7d8844b8633ce60b64262e1e"
+    }
+  },
+  "order": [
+    {
+      "position": 1,
+      "document_id": "W7225091892",
+      "doi": "https://doi.org/10.57187/5257",
+      "license": "cc-by",
+      "pdf_bytes": 4175351,
+      "pdf_pages": 29,
+      "pdf_sha256": "e482a3a299a712a41fe700cb5bde010a9d6752c25fa54bca2fcfc86c0e00ceb7",
+      "abstract_sha256": "5d26c7a879fc686731469400032d1af822368cc9b4ec548abaf427a5eed000df"
+    },
+    {
+      "position": 2,
+      "document_id": "W7238394620",
+      "doi": "https://doi.org/10.26740/mathedunesa.v16n1.p219-241",
+      "license": "cc-by",
+      "pdf_bytes": 551746,
+      "pdf_pages": 24,
+      "pdf_sha256": "499e395c2d1cc2dc1e0fb124e4da3ef5821d18299f41689149dd0636da072ecc",
+      "abstract_sha256": "1dc5a90a66afa67e5b1daeb3ff24577df2c7b74f5c30067af09862d64b34e834"
+    },
+    {
+      "position": 3,
+      "document_id": "W7147641773",
+      "doi": "https://doi.org/10.1103/1spx-95hv",
+      "license": "cc-by",
+      "pdf_bytes": 33958947,
+      "pdf_pages": 12,
+      "pdf_sha256": "fbbf648d395adb8c2cbeedba5e7d134ba63023435ab91233900087334c92120f",
+      "abstract_sha256": "afa7b3ba01ecc73a822a1be6324eb91cb790c3e793587a3e0d3e5c13c27d1263"
+    },
+    {
+      "position": 4,
+      "document_id": "W7225607476",
+      "doi": null,
+      "license": "cc-by",
+      "pdf_bytes": 520819,
+      "pdf_pages": 7,
+      "pdf_sha256": "6cdc6543e8a7e0e4d1a2b580c373b2b7fcdf236ab16e2e1204c11f829b76ea1c",
+      "abstract_sha256": "04d7c91a0de6ac19b9ffd1ccbba9dd062ad3864dbc46186b9c0cd351fe7aba65"
+    },
+    {
+      "position": 5,
+      "document_id": "W7225246532",
+      "doi": "https://doi.org/10.58421/misro.v5i3.2081",
+      "license": "cc-by-sa",
+      "pdf_bytes": 483616,
+      "pdf_pages": 11,
+      "pdf_sha256": "1d37e657b1c1db8c2a99805fb2d3e75a373b403a74a0c64b1069ca4c34601662",
+      "abstract_sha256": "c24d9fe36bb9c3b60238f3e706671ea6438b09e8dac6fcc3e581a0c9e947e895"
+    }
+  ],
+  "artifact_hashes": {
+    "candidates.json": "750ab40b4aff8e68f95ecafccc5a52a9b0a67eefe775ad56e4020e07225ffc2b",
+    "manifest.json": "cee9926d2d677c168b100f17be57dcf0faa40a9e3d2e7a1b3e2740bbc9fd44f0",
+    "refresh.json": "00d21824ca3cddceb547573faad88e650204d8e5f1e7ab2e5156edbd40eb1c18",
+    "run.json": "5ba3ed907a48865e1fcb81bb439937322e3ce5e2b5a74df356d77bd31649db5d",
+    "selection.json": "de41fa40a0be7233641503189521e792686b0332c00b9e1c07a54c873bde78c6",
+    "timings.json": "29368a9d61f46f6872bdb7eb8f4870e5024eef43790816ff926d16828bd44bf7",
+    "Corpus500-Abstract-Paired/documents.jsonl": "c9714f855113f1e6529845490413d97dbd9ed6f3d05992d1a7f5355807be3a4c",
+    "Corpus500-Abstract-Paired/manifest.json": "aabd6519d80f62375a88998e9f2edcca9b3d30832f1781826e96a2bdf60e0d2d",
+    "Corpus500-FullText-Paired/documents.jsonl": "9d66acf2c001fbb75170b7ebf96f5a774f7b1e4ac75c2efbb8330f38c769baee",
+    "Corpus500-FullText-Paired/manifest.json": "cce0ec00984c3e275855172db368f3535afd245855d018c760abd8c27613dd03",
+    "Corpus500-FullText-Paired/pdf/W7147641773.pdf": "fbbf648d395adb8c2cbeedba5e7d134ba63023435ab91233900087334c92120f",
+    "Corpus500-FullText-Paired/pdf/W7225091892.pdf": "e482a3a299a712a41fe700cb5bde010a9d6752c25fa54bca2fcfc86c0e00ceb7",
+    "Corpus500-FullText-Paired/pdf/W7225246532.pdf": "1d37e657b1c1db8c2a99805fb2d3e75a373b403a74a0c64b1069ca4c34601662",
+    "Corpus500-FullText-Paired/pdf/W7225607476.pdf": "6cdc6543e8a7e0e4d1a2b580c373b2b7fcdf236ab16e2e1204c11f829b76ea1c",
+    "Corpus500-FullText-Paired/pdf/W7238394620.pdf": "499e395c2d1cc2dc1e0fb124e4da3ef5821d18299f41689149dd0636da072ecc",
+    "downloads/W7147641773.json": "c243bae2da5e5c04910215704163802c4dcdc27effe8103e0c85f1aa3e72992d",
+    "downloads/W7225091892.json": "2d92a97696392e449d9ea7ea23b5ccc576339e05ef6896ad4fca3a2b3e66fd76",
+    "downloads/W7225105176.json": "9dbd34d1a185a2d89028fe6a95d85ff030d6c2bdfc3f9bcf730ffd0aeb02e50e",
+    "downloads/W7225160599.json": "5bba3ebdf2f2c86d4c7402dabfa8c93f835b22b0504e935634ea54881ebff947",
+    "downloads/W7225246532.json": "dfe0f6fd35099596ba7aac071136164e6f5564e39877471684e6bc14bc8445a5",
+    "downloads/W7225254369.json": "9d3c939705e888a72d85c3cbf0a8176ab50532332cfa08d39f0ceb9f399ef734",
+    "downloads/W7225290308.json": "9124a17b9dae7881482c4bf73dde6e5d53dc9753978e74441ede06b8e6e40bff",
+    "downloads/W7225290828.json": "31f634cf5ff36c8369ed195f8e664f53f0f4ddc607d83071ce9b87860550a063",
+    "downloads/W7225607476.json": "14502d3297f3fd535a78c717fe477582b5ad41c97abd2a42139420a7c8f29969",
+    "downloads/W7225808346.json": "628227fddd5783eb2706a56f5e27fe3f4740e628174f2444f9eefaf2c03d8e13",
+    "downloads/W7225812249.json": "09551473ccd5c4c976ff1066e5d1f4e7a17b385f9857c11d76eed3741f214e23",
+    "downloads/W7236725880.json": "563f43ae3c2546de92a54cb689f6893d550d59a61c569c6b866dd2e80723e156",
+    "downloads/W7238394620.json": "041d13430a4dbfe728296124b45dbac34157559956128ab6e7419251fe997dc1",
+    "downloads/W7238898670.json": "9974c900d33701f068dd20faa705c07806de39b4cb20f4aa33086a70c132cc6b",
+    "downloads/W7147641773/0.json": "228d84660605f56c3975d348988b29bfce344053403fe8023c7321763dc7be5b",
+    "downloads/W7225091892/0.json": "5eca63949eda9cbae672d4802375926fd6d502746816ff2ae2d75eccd8a547a5",
+    "downloads/W7225105176/0.json": "d85d05020d3d7911417596f9bc3409e7ce8fe36f6f94cdc000fa9366024f8e20",
+    "downloads/W7225160599/0.json": "1a45db9342798f9341033cc878db23a7520f8f4771b5adcee63d6f7619ce83e0",
+    "downloads/W7225246532/0.json": "5f24e3ed08e8bce7b5cce817c31ee5260b7d2e0689482691b257b26c80541826",
+    "downloads/W7225254369/0.json": "47991a3a6ae87a52214142c001417bf4165cc13b031031b6534a753e122cf974",
+    "downloads/W7225290308/0.json": "8602b3670bf42b35dcf605a4a97acb6691ca66ed592f0f22e49213f6a0794137",
+    "downloads/W7225290828/0.json": "51f0f1a7b1dffa2c189da25fc4b11985df4819b23b67e5f183342d27fd2ff3a9",
+    "downloads/W7225607476/0.json": "3c20f60b9e551858bd4de92dda1d7c3af2d22e98f6fbbc9f56bdb975ee8a2f2b",
+    "downloads/W7225808346/0.json": "c0523049090c9d3c869504366adfeb2449a0abda8bfba98c6dbc56de63edd783",
+    "downloads/W7225812249/0.json": "9862e06bd9ae832490e956fa1b9b6654a51b5983d1e50c17d0d471cf24fc4f19",
+    "downloads/W7236725880/0.json": "8afaee83887ce26889cb4ed79c69cd74b9b3cfab7e501f2c1fc8c761d6731180",
+    "downloads/W7238394620/0.json": "fbfc114d09add6d43160432459c1a9b290d60678f5838a7e5d6ccc2792a4234e",
+    "downloads/W7238898670/0.json": "1f3879f63d53a1a938a581fc893fbf7d06731ec1add70fd050c3841e350a2d7f",
+    "openalex/0000.json": "8d04c2ebeba731615ce5cfac2279d9b65ec129fd53bf5c75b1509bb833502809",
+    "openalex/0001.json": "6e2d370e4e273c84c4515ace2efb12f07012daa8388e674cb5df8e13763a34b0",
+    "openalex/0002.json": "a1c151d798c7616968414e8e24c5cbbacd22eaace0ffd0ec3ab86f48a718047e",
+    "openalex/0003.json": "7aadaa00abd2022ce1eea110a2b03c6a89a5920b86c23d0de096830c15502259",
+    "openalex/0004.json": "55d1056800d16b07ea388c269883f32b2a038aa38cc48a83d79587e0c69a8abc",
+    "openalex/0005.json": "34dca4d2402ff67e4f43c2d12dc1194c7be920a4062295bb91c2fd683ad1dffb",
+    "openalex/0006.json": "f9d032ee9777645e3d9ea45c0a90cc97784e8d42ed4469a13801f831fac5b8b7",
+    "openalex/0007.json": "ebcd2fce1f78310c5436ea415c233d99da4071fef9c1dbd9ffa6113ed43e61e3",
+    "openalex/0008.json": "7b3d6e7fc421ad0c624455b16be240b40113dd440f3bf5c38c93aa9040fa6208",
+    "openalex/0009.json": "e0039a4f29afe7aba3408ebedf871eac7f0c6cbefdb3badc272bc0f6bc748468",
+    "openalex/0010.json": "3bff4e2d0effd23ff255ef77d0843296b73cf517b981f7ea3a37a27344008d78",
+    "openalex/0011.json": "29e6180f1f478c1bcff235c6775a259d09c6fce267c6247a70bd66ddf94c1abf",
+    "openalex/0012.json": "d92793752bda07ba2af2bb0d7dc340c4e765be0badcd7cc416667bc1ddc480b2",
+    "openalex/0013.json": "9d3dd4a7b99f3aeae226105fe042bb6b23b5d79c481a18bc4bb17ce41089246e",
+    "openalex/0014.json": "3d9f9ebfb2aecff661015b120081a35235ed4e6b30eeda840230562b1e7743fa",
+    "openalex/0015.json": "c4ede508b9f28c94f872bddc01c9fe975253271e5d857e978ea0e514b1a3fd6f",
+    "openalex/0016.json": "771c15540d33d7cd2ac946754d8145f00b6c88dd81a9506e75b41ac808926d46",
+    "openalex/0017.json": "8816748c22b1a145d940ba6cc965a5a4237d2826af4e2b028c204d1459dd776c",
+    "openalex/0018.json": "8e675dbfb8376ac19f1369020611f8ae8312d7336591a03c73bffc37aa60099d",
+    "openalex/0019.json": "3722f4ed86b6b9629441e645fc763e7d3836087721d041347b6bc7d649057997"
+  },
+  "replay_unchanged": true
+}

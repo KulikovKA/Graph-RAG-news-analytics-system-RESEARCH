@@ -43,6 +43,12 @@ ner-v2 = [
   "sentencepiece==0.2.2",
   "tqdm==4.70.1",
 ]
+corpus500-paired = [
+    "filelock==4.2.4",
+    "pypdf==7.2.0",
+    "requests==2.34.2",
+    "tqdm==4.70.1",
+]
 
 [project.scripts]
 cgraph = "cgraph.cli:main"
