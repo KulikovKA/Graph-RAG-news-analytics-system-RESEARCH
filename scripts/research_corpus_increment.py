@@ -28,6 +28,7 @@ from corpus_graph_v2_inputs import (
 from run_shared_concepts_v2 import limits, resource_options
 from scv2_source_compat import compatible_source
 from shared_concepts_v2_pipeline import load_checked, source_identity, write_checked
+from shared_concepts_v2_pipeline import SharedConceptBudgetReached
 
 
 BASELINE_DOCUMENTS = 200
@@ -137,6 +138,18 @@ class Extraction(upstream.Run):
     def error(self, stage, unit, message):
         super().error(stage, unit, "document_worker_failed")
         self.report.values["errors"] += 1
+        if self.config["namespace"].startswith("corpus500_"):
+            last = message.strip().splitlines()[-1]
+            reason = "document_worker_failed"
+            for prefix, code in (
+                ("ValueError: E3 span not aligned", "re_span_alignment"),
+                ("ValueError: Actual collator token budget", "re_token_budget"),
+            ):
+                if last.startswith(prefix):
+                    reason = code
+                    break
+            self.report.values["document_failure"] = {"document_id": unit, "code": reason}
+            print(f"CORPUS500_DOCUMENT_FAILURE stage={stage} id={unit} code={reason}", flush=True)
 
 
 def prepare_delta(folder, parent, documents, config, workers, report, *, phase=None):
@@ -157,7 +170,11 @@ def prepare_delta(folder, parent, documents, config, workers, report, *, phase=N
             return None
         if phase in (None, "re"):
             report.enter("re")
-        re_results = run.documents("re", documents, upstream.inference.re_worker, MODEL_PATHS,
+        factory = upstream.inference.re_worker
+        if config["namespace"].startswith("corpus500_"):
+            from corpus500_relex import re_worker_corpus500
+            factory = re_worker_corpus500
+        re_results = run.documents("re", documents, factory, MODEL_PATHS,
                                    ("re", "re_common"), ner, workers=workers,
                                    allow_inference=phase in (None, "re"))
         if phase == "re":
@@ -646,6 +663,8 @@ def safe_failure(error, stage):
             elapsed_seconds=round(error.elapsed_seconds, 3),
             time_limit_seconds=error.max_seconds,
         )
+    elif isinstance(error, SharedConceptBudgetReached):
+        failure.update(code="resource_budget", **error.resources)
     elif publication.is_memory_failure(error):
         failure["code"] = "neo4j_memory"
     elif isinstance(error, publication.AppendBudgetExceeded):

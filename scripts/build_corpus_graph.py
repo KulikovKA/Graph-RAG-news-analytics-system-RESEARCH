@@ -224,6 +224,11 @@ class Run:
             implementation.extend(inspect.getsource(f) for f in (inference.e3_windows, inference.e3_source_span))
         elif name == "re":
             implementation.extend([sha(Path(relex.__file__)), inspect.getsource(inference.entities_for)])
+            from corpus500_relex import SpanBoundaries, re_worker_corpus500
+            legacy_re = None
+            if factory is re_worker_corpus500:
+                implementation.append(inspect.getsource(SpanBoundaries))
+                legacy_re = signature([inspect.getsource(inference.re_worker), *implementation[1:3]])
         for doc in docs:
             did = doc["document_id"]
             dependency = upstream[did] if upstream is not None else None
@@ -234,6 +239,10 @@ class Run:
             if result is None and name == "ner" and path.exists():
                 # Старые успешные результаты уже прошли точную проверку исходных spans.
                 result = load_checkpoint(path, identity | {"implementation_sha256": E3_PRE_PUNCTUATION_FIX}, verify)
+            if result is None and name == "re" and legacy_re and path.exists():
+                result = load_checkpoint(path, identity | {"implementation_sha256": legacy_re}, verify)
+                if result is None:
+                    raise ValueError(f"Invalid Corpus500 RE checkpoint: {did}")
             if result is None:
                 pending.append((doc, dependency, path, identity))
             else:

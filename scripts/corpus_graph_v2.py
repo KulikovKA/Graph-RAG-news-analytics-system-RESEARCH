@@ -10,6 +10,7 @@ import corpus_graph_payload as graph
 from build_corpus_graph import sha, stamp
 from cgraph.concepts import class_form
 from cgraph.shared_concepts_v2 import DIMENSION, digest
+from corpus500_catalog_history import history, load_catalog
 from corpus_graph_v2_inputs import (
     APPROVED, BOOTSTRAP_EDGES, BOOTSTRAP_MEMBERS_SHA256, BOOTSTRAP_NODES, Inputs,
     approved_config, delta_identity, delta_inputs, frozen_inputs,
@@ -144,7 +145,8 @@ def saved_payload(folder, expected=None, *, catalog_check=None):
     if (payload["catalog_sha256"] != sha(catalog_path)
             or expected is not None and payload["generation"] != expected["generation"]):
         raise ValueError("Graph payload and file catalog are inconsistent")
-    catalog = load_checked(catalog_path)
+    corpus500 = payload["anchor"].startswith("corpus500_")
+    catalog = load_catalog(catalog_path) if corpus500 and catalog_check is None else load_checked(catalog_path)
     anchor = payload["nodes"][payload["anchor"]]["properties"]
     if (catalog["generation"] != payload["generation"] or anchor["scv2_generation"] != payload["generation"]
             or anchor["scv2_catalog_sha256"] != payload["catalog_sha256"]
@@ -161,20 +163,29 @@ def build_prepared(folder, inputs, config, options, parent_folder, parent_payloa
     output = folder / CATALOG
     if (folder / "payload.json").exists():
         return saved_payload(folder)
-    base = load_checked(parent_folder / CATALOG / "catalog.json") if parent_folder else None
     metadata = inputs.metadata
     if corpus200:
         metadata = {key: value for key, value in metadata.items()
                     if key != "delta_embedding_runtime_metrics"}
-    run_catalog(inputs.entities, config, f"research:{namespace}" if namespace else RESEARCH_CATALOG_NAMESPACE, output,
-                metadata=metadata, base=base, regression=base is None and not corpus200, **options)
-    del base
-    catalog = load_checked(output / "catalog.json")
-    if sha(output / "memberships.json") != catalog["memberships_sha256"]:
-        raise ValueError("File catalog membership export checksum mismatch")
-    payload = assemble(inputs, catalog, load_checked(output / "memberships.json"),
-                       sha(output / "catalog.json"), parent=parent_payload,
-                       frozen=parent_folder is None and not corpus200, namespace=namespace or NAMESPACE)
+    from contextlib import nullcontext
+    with (history(options.get("checkpoint_dir") or output) if namespace else nullcontext()) as disk:
+        base = None
+        if parent_folder:
+            path = parent_folder / CATALOG / "catalog.json"
+            base = load_catalog(path, *disk) if disk is not None else load_checked(path)
+        run_catalog(
+            inputs.entities, config, f"research:{namespace}" if namespace else RESEARCH_CATALOG_NAMESPACE, output,
+            metadata=metadata, base=base, regression=base is None and not corpus200, disk_history=disk, **options)
+        del base
+        catalog = (load_catalog(output / "catalog.json") if disk is not None
+                   else load_checked(output / "catalog.json"))
+        if disk is not None:
+            catalog["state"]["events"] = disk[0]
+        if sha(output / "memberships.json") != catalog["memberships_sha256"]:
+            raise ValueError("File catalog membership export checksum mismatch")
+        payload = assemble(inputs, catalog, load_checked(output / "memberships.json"),
+                           sha(output / "catalog.json"), parent=parent_payload,
+                           frozen=parent_folder is None and not corpus200, namespace=namespace or NAMESPACE)
     write_checked(folder / "payload.json", payload)
     return payload
 

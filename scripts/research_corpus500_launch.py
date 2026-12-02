@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import research_corpus500_graph as engine
+from corpus500_compat import compatible_policy
 from run_shared_concepts_v2 import limits, resource_options
 from shared_concepts_v2_pipeline import write_checked, load_checked
 
@@ -18,7 +19,7 @@ def phase_subprocess(output, namespace, documents, batch, size, phase, policy, o
     if (folder / "stages.json").exists():
         state = load_checked(folder / "stages.json")
         completed = state["completed"]
-        if state["policy"] != policy or completed != list(engine.PHASES[:len(completed)]):
+        if not compatible_policy(state["policy"], policy) or completed != list(engine.PHASES[:len(completed)]):
             raise ValueError("Invalid batch phase checkpoint")
         if phase in completed:
             return load_checked(folder / "progress.json")

@@ -14,6 +14,7 @@ from pypdf import PdfWriter
 
 from cgraph import corpus500 as baseline
 from cgraph import corpus500_paired as paired
+from cgraph import corpus500_paired_recovery as recovery
 from cgraph.common import file_sha256, read_json
 from cgraph.ner_v2 import io
 
@@ -319,3 +320,90 @@ def test_checkpoint_and_identity_tamper(sources, tmp_path):
     paired.save(out / "run.json", envelope)
     with pytest.raises(ValueError, match="Повреждён checkpoint"):
         paired.checked(out / "run.json")
+
+
+def test_recovery_keeps_prefix_retries_transient_and_uses_new_oa(sources, tmp_path):
+    root, pins = sources
+    source = root / paired.SOURCE_RUN
+    baseline_docs = [document(i)[0] for i in range(2001, 2201)]
+    baseline_path = tmp_path / "corpus200.jsonl"
+    baseline_manifest = tmp_path / "corpus200.json"
+    io.write_jsonl(baseline_path, baseline_docs)
+    baseline_sha = file_sha256(baseline_path)
+    paired.save(baseline_manifest, dict(dataset="Corpus200", documents_sha256=baseline_sha,
+                                       order=[{key: doc[key] for key in ("document_id", "text_sha256")}
+                                              for doc in baseline_docs]))
+    manifest = read_json(source / "manifest.json")
+    manifest["corpus200_documents_sha256"] = baseline_sha
+    paired.save(source / "manifest.json", manifest)
+    for name in baseline.CORPORA:
+        manifest_path = source / name / "manifest.json"
+        manifest = read_json(manifest_path) | {"corpus200_documents_sha256": baseline_sha}
+        paired.save(manifest_path, manifest)
+        rebind_source(root, pins, name)
+
+    original = tmp_path / "legacy"
+    conf = {"smoke": True}
+    for stage in paired.STAGES[:3]:
+        paired.run(stage, original, root, pins, conf, client=API())
+
+    def failed(url, path):
+        i = int(url.rsplit("/", 1)[-1].split(".")[0])
+        if i <= 2:
+            return fake_fetch(url, path)
+        return dict(status="failed", url=url, events=[
+            dict(attempt=1, bytes=0, result="network_error" if i == 3 else "http_unavailable")])
+
+    with pytest.raises(ValueError, match="2 из 5"):
+        paired.run("download_pdfs", original, root, pins, conf, fetch=failed)
+    old = paired.checked(original / "run.json")
+    old["code_sha256"]["corpus500_paired.py"] = recovery.LEGACY_CODE
+    paired.checkpoint(original / "run.json", old)
+    frozen_selection = (original / "selection.json").read_bytes()
+    prefix = [row["id"] for row in paired.checked(original / "selection.json")["accepted"]]
+    downloaded = []
+
+    class Refreshed(API):
+        def get(self, endpoint, params):
+            page = super().get(endpoint, params)
+            for row in page["results"]:
+                i = int(paired.work_id(row["id"])[1:])
+                if i in (4, 5):
+                    row["locations"] = [dict(candidate(i)["locations"][0],
+                                             pdf_url=f"https://example.org/new/{i}.pdf")]
+                elif i != 3:
+                    row["locations"] = []
+            return page
+
+    def fetch(url, path):
+        downloaded.append(url)
+        return fake_fetch(url, path)
+
+    args = original, root, pins, conf, baseline_path, baseline_manifest
+    recovery.run("download_pdfs", *args, client=Refreshed(), fetch=fetch)
+    recovery.run("export_pairs", *args)
+    report = recovery.run("verify_pairs", *args)
+    assert [row["document_id"] for row in report["order"]][:2] == prefix
+    assert set(downloaded) == {"https://example.org/3.pdf", "https://example.org/new/4.pdf",
+                               "https://example.org/new/5.pdf"}
+    assert report["count"] == 5 and report["identity"]["recovery"] == recovery.VERSION
+    assert (original / "selection.json").read_bytes() == frozen_selection
+
+
+def test_extension_is_checksum_bound_and_deterministic(tmp_path, monkeypatch):
+    files = ("snapshot.json", "population.json", "candidates.jsonl")
+    paired.save(tmp_path / files[0], {})
+    paired.save(tmp_path / files[1], {})
+    io.write_jsonl(tmp_path / files[2], [document(i)[0] for i in range(1, 11)])
+    hashes = {name: file_sha256(tmp_path / name) for name in files}
+    paired.save(tmp_path / "manifest.json", dict(files_sha256=hashes, snapshot_sha256=hashes[files[0]],
+                                                 file_sha256=hashes[files[2]]))
+    excluded = baseline.keys(document(1)[0]) | baseline.keys(document(2)[0])
+    monkeypatch.setattr(recovery, "EXTENSION_LIMIT", 4)
+    one = recovery.extension(tmp_path, excluded.copy(), 123)
+    two = recovery.extension(tmp_path, excluded.copy(), 123)
+    assert one == two and len(one) == 4
+    assert not any(baseline.keys(row["document"]) & excluded for row in one)
+    (tmp_path / files[2]).write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="снимка изменился"):
+        recovery.extension(tmp_path, excluded.copy(), 123)

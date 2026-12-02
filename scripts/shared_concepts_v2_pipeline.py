@@ -30,6 +30,8 @@ from cgraph.shared_concepts_v2 import (
 )
 from relex_experiment import MemorySampler
 from scv2_source_compat import compatible_source
+from corpus500_catalog_history import EventRows, EventTimes, load_catalog
+from corpus500_compat import previous_runtime
 
 ROOT = previous.ROOT
 REVISION = previous.REVISION
@@ -43,6 +45,13 @@ RECIPE = previous.RECIPE | dict(normalization="individual_l2", context_aggregati
                                 dtype="float32", device="cpu", context_template="{name}. {window}")
 
 
+class SharedConceptBudgetReached(RuntimeError):
+    def __init__(self, rss, limit, elapsed, seconds):
+        self.resources = dict(rss_bytes=rss, rss_limit_bytes=limit, elapsed_seconds=round(elapsed, 3),
+                              time_limit_seconds=seconds)
+        super().__init__(f"Shared Concepts V2 resource budget reached; resume from checkpoint {self.resources}")
+
+
 class ResourceBudget:
     def __init__(self, sampler, started, max_seconds, max_rss):
         self.sampler = sampler
@@ -53,8 +62,9 @@ class ResourceBudget:
     @property
     def peak(self):
         peak = self.sampler.peak
-        if perf_counter() - self.started > self.max_seconds or peak > self.max_rss:
-            raise RuntimeError("Shared Concepts V2 resource budget reached; resume from checkpoint")
+        elapsed = perf_counter() - self.started
+        if elapsed > self.max_seconds or peak > self.max_rss:
+            raise SharedConceptBudgetReached(peak, self.max_rss, elapsed, self.max_seconds)
         return peak
 
     def check(self):
@@ -317,17 +327,29 @@ def summaries(catalog):
         group["entities"] += 1
         group["documents"].add(entity.document_id)
         group["memberships"] += counts[key]
-    event_stats = {}
-    for operation in ("initialize", "merge", "append"):
-        events = [e for e in catalog.events if e["operation"] == operation]
-        accepted = [e for e in events if e["reason"] == "PASS"]
-        rounds = [len(e["rounds"]) for e in events if "rounds" in e]
-        event_stats[operation] = dict(attempts=len(events), outcomes=dict(Counter(e["reason"] for e in events)),
-                                      accepted_exclusions=sum(len(e.get("excluded", ())) for e in accepted),
-                                      excluded_per_accept=dict(Counter(str(len(e.get("excluded", ()))) for e in accepted)),
-                                      accepted_sizes=dict(Counter(str(len(e["members"])) for e in accepted)),
-                                      ec_rounds=dict(min=min(rounds), max=max(rounds), mean=float(np.mean(rounds)),
-                                                     median=float(np.median(rounds))) if rounds else {})
+    stats = {op: (Counter(), Counter(), Counter(), []) for op in ("initialize", "merge", "append")}
+    exact_dedup, neighborhoods = 0, []
+    for event in catalog.events:
+        op = event["operation"]
+        exact_dedup += op == "exact_dedup" or event.get("exact_collision", False)
+        if op == "neighborhoods":
+            neighborhoods.append(event)
+        if op in stats:
+            outcomes, excluded, sizes, rounds = stats[op]
+            outcomes[event["reason"]] += 1
+            if event["reason"] == "PASS":
+                excluded[str(len(event.get("excluded", ())))] += 1
+                sizes[str(len(event["members"]))] += 1
+            if "rounds" in event:
+                rounds.append(len(event["rounds"]))
+    event_stats = {
+        op: dict(attempts=sum(outcomes.values()), outcomes=dict(outcomes),
+                 accepted_exclusions=sum(int(key) * count for key, count in excluded.items()),
+                 excluded_per_accept=dict(excluded), accepted_sizes=dict(sizes),
+                 ec_rounds=dict(min=min(rounds), max=max(rounds), mean=float(np.mean(rounds)),
+                                median=float(np.median(rounds))) if rounds else {})
+        for op, (outcomes, excluded, sizes, rounds) in stats.items()
+    }
     doc_pairs = {(a, b) for c in concepts for i, a in enumerate(c.documents) for b in c.documents[i + 1:]}
     unseen = set(catalog.entities)
     components = Counter()
@@ -349,16 +371,16 @@ def summaries(catalog):
                 by_topic={key: value | dict(documents=len(value["documents"])) for key, value in topics.items()},
                 cc=dict(catalog.cc_counts), operations=event_stats,
                 ee_component_sizes={str(k): v for k, v in components.items()},
-                exact_dedup=sum(e["operation"] == "exact_dedup" or e.get("exact_collision", False)
-                                for e in catalog.events),
-                neighborhoods=[e for e in catalog.events if e["operation"] == "neighborhoods"])
+                exact_dedup=exact_dedup, neighborhoods=neighborhoods)
 
 
 def source_identity():
     sources = (Path(__file__), ROOT / "src/cgraph/shared_concepts_v2.py",
                Path(contextual.__file__), Path(previous.__file__),
                Path(__file__).with_name("run_shared_concepts_v2.py"),
-               Path(__file__).with_name("sweep_shared_concepts_v2.py"))
+               Path(__file__).with_name("sweep_shared_concepts_v2.py"),
+               *(Path(__file__).with_name(name) for name in (
+                   "corpus500_catalog_history.py", "corpus500_compat.py", "scv2_source_compat.py")))
     return dict(python=sys.version.split()[0],
                 dependencies={pkg: version(pkg) for pkg in ("numpy", "psutil", "tqdm", "threadpoolctl", "filelock")},
                 code_sha256={path.name: sha(path) for path in sources})
@@ -377,7 +399,9 @@ def artifact_chunks(data):
     events = data.get("events", ())
     state = data.get("state", {})
     state_events = state.get("events", ()) if isinstance(state, dict) else ()
-    if not any(isinstance(rows, (list, tuple)) and len(rows) > 2048 for rows in (events, state_events)):
+    if not (isinstance(data.get("event_seconds"), EventTimes)
+            or any(isinstance(rows, EventRows) or isinstance(rows, (list, tuple)) and len(rows) > 2048
+                   for rows in (events, state_events))):
         yield canonical(data).encode("utf-8")
         return
     yield b"{"
@@ -386,7 +410,9 @@ def artifact_chunks(data):
             yield b","
         yield canonical(key).encode("utf-8") + b":"
         value = data[key]
-        if key == "state" and isinstance(value, dict):
+        if isinstance(value, (EventRows, EventTimes)):
+            yield from value.chunks()
+        elif key == "state" and isinstance(value, dict):
             yield from artifact_chunks(value)
         elif ((key == "events" and isinstance(value, (list, tuple))
                or key == "event_seconds" and isinstance(value, dict)) and len(value) > 2048):
@@ -441,17 +467,28 @@ def write_checked(path, data):
 class CheckpointHistory:
     """Неизменяемые сегменты истории, закреплённые атомарным checkpoint."""
 
-    def __init__(self, path, fingerprint):
+    def __init__(self, path, fingerprint, initial=0):
         self.directory = path.parent
         self.fingerprint = fingerprint
         self.segments = []
-        self.count = 0
+        self.initial = self.count = initial
 
-    def restore(self, saved):
+    def restore(self, saved, disk=None):
         if "history" not in saved:
+            if disk is not None:
+                events, seconds = disk
+                for index, event in enumerate(saved["catalog"]["events"]):
+                    if event["event_id"] != index:
+                        raise ValueError("Noncontiguous history events")
+                    events.append(event)
+                for key, value in saved["event_seconds"].items():
+                    seconds[key] = value
+                self.count = 0
             return
         manifest = saved["history"]
-        events, seconds = [], {}
+        events, seconds = disk if disk is not None else ([], {})
+        if manifest.get("initial", 0) != len(events):
+            raise ValueError("Invalid history base length")
         for checksum in manifest["segments"]:
             if len(checksum) != 64 or any(c not in "0123456789abcdef" for c in checksum):
                 raise ValueError("Invalid history segment identity")
@@ -465,8 +502,10 @@ class CheckpointHistory:
                     raise ValueError("Noncontiguous history events")
             if not segment["event_seconds"].keys() <= {str(i) for i in range(start, index + 1)}:
                 raise ValueError("Invalid history timing index")
-            events.extend(segment["events"])
-            seconds.update(segment["event_seconds"])
+            for event in segment["events"]:
+                events.append(event)
+            for key, value in segment["event_seconds"].items():
+                seconds[key] = value
         if len(events) != manifest["count"]:
             raise ValueError("Invalid history length")
         self.segments = list(manifest["segments"])
@@ -485,7 +524,8 @@ class CheckpointHistory:
             write_checked(path, segment)
             self.segments.append(checksum)
         self.count = len(catalog.events)
-        return dict(segments=self.segments, count=self.count)
+        return dict(segments=self.segments, count=self.count) | (
+            {"initial": self.initial} if self.initial else {})
 
 
 def historical_cases(catalog):
@@ -534,7 +574,7 @@ def historical_cases(catalog):
 
 def run_catalog(entities, config, namespace, output, *, metadata, base=None, regression=False,
                 threads=4, max_seconds=1800, max_rss=2 * 1024**3, checkpoint_every=100, ee_cache=None,
-                checkpoint_dir=None):
+                checkpoint_dir=None, disk_history=None):
     """Публикует целое файловое поколение, продолжает незавершённые расчёты по fingerprint."""
     if min(threads, max_seconds, max_rss, checkpoint_every) <= 0:
         raise ValueError("Resource limits must be positive")
@@ -546,14 +586,16 @@ def run_catalog(entities, config, namespace, output, *, metadata, base=None, reg
         started = perf_counter()
         check = ResourceBudget(sampler, started, max_seconds, max_rss).check
         return _run(entities, config, namespace, output, metadata, base, regression, checkpoint_every,
-                    check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir)
+                    check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir,
+                    disk_history)
 
 
 def _run(entities, config, namespace, output, metadata, base, regression, checkpoint_every,
-         check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir):
+         check, sampler, started, threads, max_seconds, max_rss, ee_cache, checkpoint_dir, disk=None):
     started_at = datetime.now(timezone.utc).isoformat()
     catalog = Catalog(entities, config, namespace, digest(metadata["recipe"]))
     source = source_identity()
+    legacy = previous_runtime(source) if disk is not None else None
     fingerprints = {key: e.fingerprint for key, e in sorted(catalog.entities.items())}
     documents = {}
     for entity in entities:
@@ -575,17 +617,29 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
         )
         if (before["namespace"] != namespace or before["config"] != config.to_dict()
                 or before["input"]["recipe"] != metadata["recipe"]
-                or not compatible_source(before["source"], source, same_research_graph)
+                or not (compatible_source(before["source"], source, same_research_graph)
+                        or legacy is not None and before["source"] == legacy)
                 or (before["input"].get("corpus") == "Corpus100" and not same_research_graph)):
             raise ValueError("Base catalog namespace, configuration, recipe or implementation mismatch")
         if any(fingerprints.get(key) != value for key, value in base["fingerprints"].items()):
             raise ValueError("Existing canonical profile changed or disappeared; rebuild required")
         if any(documents.get(key) != value for key, value in base["documents"].items()):
             raise ValueError("Existing document revision changed or disappeared; rebuild required")
-    fingerprint = digest(identity)
     completed, checkpoint = output / "catalog.json", output / "checkpoint.json"
+    edges_path = output / "ee.json"
+    ee = load_checked(edges_path) if edges_path.exists() else None
+    if ee is not None and legacy is not None:
+        old_identity = identity | {"source": legacy}
+        if ee["fingerprint"] == digest(old_identity):
+            identity = old_identity
+    fingerprint = digest(identity)
     if completed.exists():
-        artifact = load_checked(completed)
+        if disk is None:
+            artifact = load_checked(completed)
+        else:
+            disk[0].db.execute("DELETE FROM event")
+            disk[0].db.execute("DELETE FROM timing")
+            artifact = load_catalog(completed, *disk)
         if artifact["fingerprint"] != fingerprint:
             raise ValueError("Output already belongs to a different generation")
         for filename, key in (("ee.json", "ee_artifact_sha256"), ("memberships.json", "memberships_sha256")):
@@ -595,10 +649,10 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
     if checkpoint_dir is not None and not checkpoint.exists():
         checkpoint = Path(checkpoint_dir) / digest([str(output.resolve()), fingerprint]) / checkpoint.name
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
-    history = CheckpointHistory(checkpoint, fingerprint)
-    edges_path = output / "ee.json"
-    if edges_path.exists():
-        ee = load_checked(edges_path)
+    if disk is not None:
+        catalog.events, catalog.event_seconds = disk
+    history = CheckpointHistory(checkpoint, fingerprint, len(catalog.events))
+    if ee is not None:
         if ee["fingerprint"] != fingerprint:
             raise ValueError("EE checkpoint belongs to a different generation")
     else:
@@ -629,9 +683,14 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
         saved = load_checked(checkpoint)
         if saved["fingerprint"] != fingerprint:
             raise ValueError("Catalog checkpoint belongs to a different generation")
-        history.restore(saved)
-        catalog.restore(saved["catalog"])
-        catalog.event_seconds = dict(saved["event_seconds"])
+        if disk is not None and saved.get("history", {}).get("initial", 0) == 0:
+            disk[0].db.execute("DELETE FROM event")
+            disk[0].db.execute("DELETE FROM timing")
+            history.initial = 0
+        history.restore(saved, disk)
+        catalog.restore(saved["catalog"] | ({"events": []} if disk is not None else {}))
+        catalog.events = disk[0] if disk is not None else catalog.events
+        catalog.event_seconds = disk[1] if disk is not None else dict(saved["event_seconds"])
         attempts = saved["attempts"]
         prior_seconds = saved["seconds"]
         prior_peak = saved["peak_rss_bytes"]
@@ -639,8 +698,9 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
     else:
         attempts = prior_seconds = prior_peak = 0
         if base is not None:
-            catalog.restore(base["state"])
-            catalog.event_seconds = dict(base["event_seconds"])
+            catalog.restore(base["state"] | ({"events": []} if disk is not None else {}))
+            catalog.events = disk[0] if disk is not None else catalog.events
+            catalog.event_seconds = disk[1] if disk is not None else dict(base["event_seconds"])
         old_keys = {c.key for c in catalog.concepts.values()}
         pairs = [(a, b) for a, b, _, _ in ee["edges"]]
         catalog.add_edges(pairs)
@@ -708,6 +768,8 @@ def _run(entities, config, namespace, output, metadata, base, regression, checkp
                     started_at=started_at, completed_at=datetime.now(timezone.utc).isoformat(),
                     wall_seconds=prior_seconds + perf_counter() - started, peak_rss_bytes=max(prior_peak, sampler.peak),
                     resources=dict(threads=threads, max_seconds=max_seconds, max_rss_bytes=max_rss))
+    if disk is not None:
+        artifact["runtime_source"] = source
     write_checked(completed, artifact)
     return artifact
 

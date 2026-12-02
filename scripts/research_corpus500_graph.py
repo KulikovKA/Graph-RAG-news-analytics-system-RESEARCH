@@ -8,6 +8,7 @@ import signal
 from time import perf_counter
 
 import corpus500_progress
+from corpus500_compat import compatible_policy
 corpus500_progress.install()
 
 import psutil
@@ -62,7 +63,8 @@ def current(output):
 
 def policy_for(corpus, namespace, pin, size, batches, options):
     sources = (Path(__file__), Path(v2.__file__), Path(db.__file__), Path(increment.__file__),
-               Path(corpus500_progress.__file__), Path(__file__).with_name("research_corpus500_launch.py"))
+               Path(corpus500_progress.__file__), Path(__file__).with_name("research_corpus500_launch.py"),
+               Path(increment.upstream.__file__), Path(__file__).with_name("corpus500_relex.py"))
     return dict(corpus=corpus, namespace=namespace, pin=pin, batch_size=size, batches=batches,
                 workers=1, options=options, approved_sha256=increment.upstream.sha(v2.APPROVED),
                 runtime=source_identity(), vector_recipe=runtime_vector_recipe(),
@@ -92,7 +94,7 @@ def batch_phase(output, namespace, documents, batch, size, phase, policy, option
                 raise ValueError("Unexpected Neo4j namespace baseline")
         context = dict(policy=policy, parent=now, completed=[])
         write_checked(context_path, context)
-    if context["policy"] != policy:
+    if not compatible_policy(context["policy"], policy):
         raise ValueError("Batch checkpoint configuration changed")
     completed = context["completed"]
     index = PHASES.index(phase)
@@ -107,7 +109,9 @@ def batch_phase(output, namespace, documents, batch, size, phase, policy, option
               and now["request"] == v2.graph_request(db.CORPUS200_TARGET, plan, namespace))
     if now != parent and not replay:
         raise ValueError("Pinned parent changed")
-    report = increment.Report(folder / "progress.json", policy, increment.emit)
+    report = increment.Report(folder / "progress.json", context["policy"], increment.emit)
+    if context["policy"] != policy:
+        report.values["resume_runtime"] = policy
     report.enter(phase)
     cpu_start = cpu_seconds()
     started = perf_counter()
@@ -144,6 +148,8 @@ def batch_phase(output, namespace, documents, batch, size, phase, policy, option
             succeeded = True
         except (Exception, KeyboardInterrupt) as error:
             report.values["failure"] = increment.safe_failure(error, phase)
+            if phase == "re" and "document_failure" in report.values:
+                report.values["failure"].update(report.values["document_failure"])
             report.save("failed")
             raise
         finally:
@@ -153,6 +159,7 @@ def batch_phase(output, namespace, documents, batch, size, phase, policy, option
             report.values["last_phase_wall_seconds"] = perf_counter() - started
             report.save("failed" if not succeeded else "complete" if phase == "publish" else "running")
     report.values.pop("failure", None)
+    report.values.pop("document_failure", None)
     report.save("complete" if phase == "publish" else "running")
     if phase == "publish":
         report.values["generation"] = current(output)["generation"]

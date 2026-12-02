@@ -409,11 +409,14 @@ def test_segment_commit_is_anchored_by_checkpoint(tmp_path):
 
 
 def test_only_pinned_source_transition_is_compatible():
+    from corpus500_compat import previous_runtime
     from scv2_source_compat import LEGACY, OPTIMIZED, compatible_source
 
     active = pipeline.source_identity()
-    assert OPTIMIZED.items() <= active["code_sha256"].items()
-    old = active | {"code_sha256": active["code_sha256"] | LEGACY}
+    predecessor = previous_runtime(active)
+    assert OPTIMIZED.items() <= predecessor["code_sha256"].items()
+    old = predecessor | {"code_sha256": predecessor["code_sha256"] | LEGACY}
+    assert compatible_source(predecessor, active, True)
     assert compatible_source(old, active, True)
     assert not compatible_source(old, active, False)
     assert not compatible_source(old | {"python": "0"}, active, True)
@@ -429,6 +432,26 @@ def test_streamed_history_uses_existing_canonical_checksum(tmp_path):
     path = tmp_path / "catalog.json"
     pipeline.write_checked(path, data)
     assert pipeline.load_checked(path) == data
+
+
+def test_disk_history_append_is_equivalent_to_in_memory(tmp_path):
+    from corpus500_catalog_history import history, load_catalog
+
+    entities = [entity(key, angle, name="source vector") for key, angle in zip("abc", (0, 3, 5), strict=True)]
+    namespace = "research:corpus500_random"
+    settings = dict(metadata=METADATA, threads=1, max_seconds=30, max_rss=2**30, checkpoint_every=1)
+    parent = pipeline.run_catalog(entities[:2], config(), namespace, tmp_path / "parent", **settings)
+    pipeline.run_catalog(entities, config(), namespace, tmp_path / "memory", base=parent, **settings)
+    with history(tmp_path) as storage:
+        disk_parent = load_catalog(tmp_path / "parent/catalog.json", *storage)
+        pipeline.run_catalog(entities, config(), namespace, tmp_path / "disk",
+                             base=disk_parent, disk_history=storage, **settings)
+
+    first = pipeline.load_checked(tmp_path / "memory/catalog.json")
+    second = pipeline.load_checked(tmp_path / "disk/catalog.json")
+    assert any(event["operation"] == "append" for event in second["state"]["events"])
+    for key in ("state", "generation", "statistics", "memberships_sha256"):
+        assert first[key] == second[key]
 
 
 def test_experiment_reuses_ee_and_atomic_configuration_results(tmp_path, monkeypatch):

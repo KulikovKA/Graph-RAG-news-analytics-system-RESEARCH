@@ -143,7 +143,7 @@ def locations(work):
     return found
 
 
-def refresh(folder, sources, client):
+def refresh(folder, sources, client, *, allow_missing=False):
     identifiers = sorted(work_id(row["document"]["document_id"]) for row in sources)
     captures = []
     for start in tqdm(range(0, len(identifiers), BATCH_SIZE), desc="OpenAlex PDF links",
@@ -162,12 +162,16 @@ def refresh(folder, sources, client):
         rows = capture["response"]["results"]
         returned = [work_id(work["id"]) for work in rows]
         # Неполный ответ нельзя превращать в отрицательное свидетельство о доступности PDF.
-        if len(returned) != len(batch) or set(returned) != set(batch):
+        if (len(returned) != len(set(returned)) or not set(returned) <= set(batch)
+                or not allow_missing and len(returned) != len(batch)):
             raise ValueError("OpenAlex вернул неполный или повторный пакет ID")
         if not path.exists():
             checkpoint(path, capture)
-        captures.append({"path": path.relative_to(folder).as_posix(), "sha256": file_sha256(path),
-                         "captured_at": capture["captured_at"]})
+        record = {"path": path.relative_to(folder).as_posix(), "sha256": file_sha256(path),
+                  "captured_at": capture["captured_at"]}
+        if allow_missing:
+            record["unavailable"] = sorted(set(batch) - set(returned))
+        captures.append(record)
     checkpoint(folder / "refresh.json", {"captures": captures, "count": len(identifiers)})
 
 
@@ -425,18 +429,30 @@ def export(folder, identity):
              "success_rate": len(rows) / len(attempts),
              "failure_reasons": dict(Counter(event["result"] for event in events if event["result"] != "valid")),
              "licenses": dict(Counter(row["pdf"]["location"]["license"] or "unknown" for row in rows))}
+    if "recovery" in identity:
+        plan = folder / "extension_plan.json"
+        screened = checked(plan)["screened"] if plan.exists() else 0
+        stats.update(source_count=1000 + screened, extension_screened=screened,
+                     preserved_prefix=len(identity["preserved_prefix"]))
     files.update({row["pdf"]["path"]: row["pdf"]["sha256"] for row in rows})
-    for path in sorted(folder.glob("openalex/*.json")) + sorted(folder.glob("downloads/**/*.json")):
+    for path in sorted(folder.glob("**/openalex/*.json")) + sorted(folder.glob("downloads/**/*.json")):
         files[path.relative_to(folder).as_posix()] = file_sha256(path)
     for name in ("run.json", "refresh.json", "candidates.json", "selection.json"):
-        files[name] = file_sha256(folder / name)
+        if name != "refresh.json" or "recovery" not in identity:
+            files[name] = file_sha256(folder / name)
+    for name in ("original/refresh.json", "extension/refresh.json", "extension_plan.json",
+                 "recovery_progress.json"):
+        if (folder / name).is_file():
+            files[name] = file_sha256(folder / name)
     durations = checked(folder / "timings.json")
     save(folder / "manifest.json", {"schema": SCHEMA, "status": "complete", "identity": identity,
          "count": len(rows), "corpora": [ABSTRACT, FULLTEXT], "order": order,
          "statistics": stats, "domains": distribution(rows), "candidate_domains": distribution(pool),
          "domain_shares": {key: value / len(rows) for key, value in distribution(rows).items()},
          "stage_seconds": durations, "files_sha256": files,
-         "selection_bias": "OA availability and source Random+Balanced union; no downstream quality claim"})
+         "selection_bias": ("Fixed original prefix then recovered and extension OA works; no downstream quality claim"
+                            if "recovery" in identity else
+                            "OA availability and source Random+Balanced union; no downstream quality claim")})
 
 
 def verify(folder, identity):
@@ -448,6 +464,9 @@ def verify(folder, identity):
         if file_sha256(folder / name) != digest:
             raise ValueError(f"Неверная контрольная сумма: {name}")
     rows = selected(folder, identity["config"])["accepted"]
+    prefix = identity.get("preserved_prefix", [])
+    if [row["id"] for row in rows[:len(prefix)]] != prefix:
+        raise ValueError("Исходный префикс PDF изменился")
     abstracts = io.read_documents(folder / ABSTRACT / "documents.jsonl")
     fulltexts = [json.loads(line) for line in (folder / FULLTEXT / "documents.jsonl")
                  .read_text(encoding="utf-8").splitlines()]
@@ -481,7 +500,12 @@ def run(stage, folder, source_root, pins_path, conf, *, client=None, fetch=fetch
                                "max_locations": MAX_LOCATIONS, "http_retries": 2, "batch_size": BATCH_SIZE}}
         if stage == "prepare_sources" and not (folder / "run.json").exists():
             checkpoint(folder / "run.json", identity)
-        if checked(folder / "run.json") != identity:
+        saved = checked(folder / "run.json")
+        legacy = identity | {"code_sha256": identity["code_sha256"] | {
+            "corpus500_paired.py": "e52caf89d479634cf944e7889f2d28af50cc6e4c8600b27ae48455c82306f374"}}
+        if saved == legacy and (folder / "manifest.json").exists():
+            identity = legacy
+        if saved != identity:
             raise ValueError("Изменились версия кода, конфигурация или исходные файлы")
         if (folder / "manifest.json").exists():
             verify(folder, identity)
