@@ -157,7 +157,8 @@ def test_comparison_scores_same_cases_and_does_not_fallback(tmp_path, routing, m
         model = body["model"]
         calls.append(model)
         _, _, name, amount, quote = ragas_testset.FIXTURES[(len(calls) - 1) % len(ragas_testset.FIXTURES)]
-        return llm_response({"name": name, "amount": amount,
+        labels = {"ceramic": "Ceramic tray", "birch": "station Birch", "south": "south depot"}
+        return llm_response({"name": labels[name], "amount": amount,
                              "quote": quote if model == routing.models["oss120"].model else "wrong"})
 
     monkeypatch.setattr(pipeline, "secret", lambda: "synthetic")

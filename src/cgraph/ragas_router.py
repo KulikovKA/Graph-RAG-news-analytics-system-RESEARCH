@@ -23,6 +23,10 @@ ROLES = ("graph", "generation", "validation", "paraphrase", "duplicate")
 WINDOWS = RateLimiter.WINDOWS
 
 
+class RequestTooLarge(ProviderError):
+    pass
+
+
 class ModelQuota(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -133,6 +137,16 @@ class Ledger:
                     reset = (last if last is not None else now) + 86400
                 if reset is not None and reset > now:
                     self._block(db, model, name, remaining, reset, now)
+
+    def verify_history(self, history):
+        for role, expected in history.items():
+            saved = self.db.execute(
+                "SELECT COUNT(*),COALESCE(SUM(prompt),0),COALESCE(SUM(completion),0),COALESCE(SUM(charged),0) "
+                "FROM calls WHERE scope=? AND run=? AND role=? AND id<=?",
+                (self.scope, self.run_id, role, expected["last_id"]),
+            ).fetchone()
+            if saved != tuple(expected[metric] for metric in ("calls", "prompt", "completion", "accounted")):
+                raise ValueError(f"В общем реестре не совпадает история v2 для роли {role}")
 
     def _block(self, db, model, metric, remaining, reset, now):
         prior = db.execute("SELECT remaining,reset FROM blocks WHERE scope=? AND model=? AND metric=?",
@@ -298,7 +312,7 @@ class Router(Groq):
                     **{metric: sum(row[metric] for row in models.values()) for metric in
                        ("prompt_tokens", "completion_tokens", "accounted_tokens", "fallback_attempts", "http_seconds")})
 
-    def complete(self, prompt, *, system=None, max_completion_tokens=None, role="generation", only=None):
+    def request(self, prompt, system, max_completion_tokens, role, only=None):
         ids = [only] if only else self.config.routes[role]
         messages = [{"role": "user", "content": prompt}]
         if system:
@@ -312,16 +326,29 @@ class Router(Groq):
         ) for alias in ids}
         keys = {name: digest([self.BASE, payload]) for name, payload in payloads.items()}
         key = digest([role, list(keys.values())])
+        return ids, messages, limit, payloads, keys, key
+
+    def cached(self, prompt, *, system=None, max_completion_tokens=None, role="generation"):
+        _, _, _, _, keys, key = self.request(prompt, system, max_completion_tokens, role)
+        return self.cached_body(keys, key)
+
+    def cached_body(self, keys, key):
+        body = self.store.get("route_http", key)
+        if body is not None:
+            return body
+        for candidate in keys.values():
+            # Кэш v1 адресуется полным payload, включая исходную модель.
+            body = self.store.get("http", candidate)
+            if body is not None:
+                return body
+        return None
+
+    def complete(self, prompt, *, system=None, max_completion_tokens=None, role="generation", only=None):
+        ids, messages, limit, payloads, keys, key = self.request(prompt, system, max_completion_tokens, role, only)
         with self.locks[int(key[:4], 16) % len(self.locks)]:
             if self.stop.is_set():
                 raise RunStopped("Остановка запрошена")
-            cached = self.store.get("route_http", key)
-            if cached is None:
-                for candidate in keys.values():
-                    # Кэш v1 адресуется полным payload, включая исходную модель.
-                    cached = self.store.get("http", candidate)
-                    if cached is not None:
-                        break
+            cached = self.cached_body(keys, key)
             if cached is not None:
                 with self.store.transaction() as db:
                     hits = self.store.get("api_meta", "cache_hits") or 0
@@ -330,6 +357,9 @@ class Router(Groq):
             tokens = sum(len(self.encoding.encode(m["content"], disallowed_special=())) for m in messages)
             candidates = [(self.config.models[alias], math.ceil(tokens * self.config.models[alias].token_multiplier)
                            + self.settings.prompt_token_overhead + limit) for alias in ids]
+            if not any(size <= min(self.ledger.limits(model)["tpm"], self.ledger.limits(model)["tpd"])
+                       for model, size in candidates):
+                raise RequestTooLarge(f"Запрос {role} не помещается в лимит ни одной модели")
             return self._route(candidates, payloads, key, role, single=only is not None)
 
     def _route(self, candidates, payloads, key, role, *, single):
@@ -390,6 +420,11 @@ class Router(Groq):
             elif code in (408, 500, 502, 503, 504) or 200 <= code < 300:
                 failures[name] += 1
                 self.ledger.finish(attempt, name, str(code), response, cooldown=min(60, 2 ** failures[name]))
+            elif code == 413 or (code == 400 and any(term in message for term in
+                                                   ("context_length_exceeded", "maximum context length",
+                                                    "request too large", "max_tokens_per_request"))):
+                self.ledger.finish(attempt, name, "request_too_large", response)
+                raise RequestTooLarge(f"Groq HTTP {code}: превышен размер запроса")
             elif code in (403, 404) or (code == 400 and "model_decommissioned" in message):
                 self.disabled.add(name)
                 self.ledger.finish(attempt, name, str(code), response)

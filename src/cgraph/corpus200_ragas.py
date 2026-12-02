@@ -188,12 +188,25 @@ with unchanged scope, answer, and necessary evidence? Otherwise return true.
 Category and data follow:\n"""
 
 
-def judge(gateway, row, original=None):
-    data = {"question": row["question"], "answer": row["reference_answer"], "category": row["question_type"],
-            "documents": [{"document_id": src["document_id"], "text": src["text"]} for src in row["contexts"]]}
+def validation_item(row, original=None):
+    data = {"question": row["question"], "answer": row["reference_answer"], "category": row["question_type"]}
     if original is not None:
         data["original_question"] = original["question"]
-    verdict = gateway.object(VALIDATION_PROMPT + json_text(data), system=SOURCE_RULE, role="validation")
+    return data
+
+
+def validation_prompt(row, original=None):
+    data = validation_item(row, original)
+    data["documents"] = [{"document_id": src["document_id"], "text": src["text"]} for src in row["contexts"]]
+    return VALIDATION_PROMPT + json_text(data)
+
+
+def judge(gateway, row, original=None):
+    verdict = gateway.object(validation_prompt(row, original), system=SOURCE_RULE, role="validation")
+    return verify_verdict(verdict, row, original)
+
+
+def verify_verdict(verdict, row, original=None):
     if verdict.get("english") is not True:
         raise InvalidResult("english")
     if verdict.get("grounded") is not True:
@@ -213,8 +226,14 @@ class DuplicateIndex:
         self.embeddings = embeddings
         self.config = config
         self.gateway = gateway
-        for row in rows:
-            self.add(row)
+        texts = [normalized(row["question"]) for row in rows]
+        if hasattr(embeddings, "embed_documents"):
+            vectors = embeddings.embed_documents(texts)
+            for row, text, vector in zip(rows, texts, vectors, strict=True):
+                self.add(row, (text, np.asarray(vector)))
+        else:
+            for row in rows:
+                self.add(row)
 
     def add(self, row, indexed=None):
         if indexed is None:
@@ -222,23 +241,31 @@ class DuplicateIndex:
             indexed = text, np.asarray(self.embeddings.embed_query(text))
         self.items.append((row, *indexed))
 
-    def check(self, row):
-        text = normalized(row["question"])
+    def local(self, row, items, indexed=None):
+        text = indexed[0] if indexed is not None else normalized(row["question"])
         if not text:
             raise InvalidResult("empty_question")
-        for _, previous, _ in self.items:
+        for _, previous, _ in items:
             if text == previous or ratio(text, previous) >= self.config.lexical_duplicate_threshold * 100:
                 raise InvalidResult("lexical_duplicate")
-        vector = np.asarray(self.embeddings.embed_query(text))
+        vector = indexed[1] if indexed is not None else np.asarray(self.embeddings.embed_query(text))
         close = []
         parent = row["original_question_id"]
-        for prior, _, embedding in self.items:
+        for prior, _, embedding in items:
             if parent and (prior["question_id"] == parent or prior["original_question_id"] == parent):
                 continue
             similarity = float(np.dot(vector, embedding))
             if similarity >= self.config.semantic_candidate_threshold:
                 close.append((similarity, prior["question_id"], prior["question"]))
         close.sort(reverse=True)
+        return (text, vector), close
+
+    def check(self, row, indexed=None):
+        indexed, close = self.local(row, self.items, indexed)
+        self.semantic(row, close)
+        return indexed
+
+    def semantic(self, row, close):
         if close:
             candidates = [question for _, _, question in close[:self.config.semantic_candidate_limit]]
             verdict = self.gateway.object(
@@ -249,7 +276,6 @@ class DuplicateIndex:
                 raise InvalidResult("invalid_duplicate_verdict")
             if verdict["duplicate"]:
                 raise InvalidResult("semantic_duplicate")
-        return text, vector
 
 
 def question_row(question_id, category, sample, view):
@@ -306,14 +332,20 @@ class Questions:
                 raise evidence
             row["evidence"] = judge(self.gateway, row, original) if evidence is None else evidence
         except InvalidResult as exc:
-            self.store.put("candidate", key, {"category": category, "variant": variant, "reason": str(exc)})
+            self.reject(key, category, variant, exc)
             return False
+        self.commit(key, row, category, variant, indexed)
+        return True
+
+    def reject(self, key, category, variant, reason):
+        self.store.put("candidate", key, {"category": category, "variant": variant, "reason": str(reason)})
+
+    def commit(self, key, row, category, variant, indexed):
         with self.store.transaction() as db:
             Store.write(db, "question", row["question_id"], row)
             Store.write(db, "candidate", key, {"category": category, "variant": variant, "reason": "accepted"})
         self.duplicates.add(row, indexed)
         self.counts[(category, variant)] += 1
-        return True
 
     def originals(self, graph):
         from cgraph.corpus200_ragas_graph import generate_batch, subgraphs
@@ -388,20 +420,27 @@ class Questions:
                 raise ProviderError(f"{category}: варианты исчерпаны, {self.counts[(category, 'paraphrase')]}/{target}")
 
     def rewrite(self, original, attempt):
-        response = self.gateway.object(
-            "Rewrite the question in natural English with substantially different wording. Keep exactly its meaning, "
-            "scope, scientific entities, what is asked and what is needed to answer it. Do not copy the answer into "
-            "the question. Return JSON with only a question string.\n" + json_text({
-                "question": original["question"], "unchanged_answer": original["reference_answer"],
-                "rewrite_strategy_index": attempt,
-            }), system=SOURCE_RULE, role="paraphrase",
-        )
-        question = response.get("question")
-        if not isinstance(question, str) or not question.strip():
-            raise InvalidResult("empty_paraphrase")
-        parent = original["question_id"]
-        return dict(original, question_id="p-" + parent[2:], original_question_id=parent, variant="paraphrase",
-                    question=question.strip())
+        response = self.gateway.object(rewrite_prompt(original, attempt), system=SOURCE_RULE, role="paraphrase")
+        return rewrite_row(original, response.get("question"))
+
+
+def rewrite_prompt(original, attempt):
+    return (
+        "Rewrite the question in natural English with substantially different wording. Keep exactly its meaning, "
+        "scope, scientific entities, what is asked and what is needed to answer it. Do not copy the answer into "
+        "the question. Return JSON with only a question string.\n" + json_text({
+            "question": original["question"], "unchanged_answer": original["reference_answer"],
+            "rewrite_strategy_index": attempt,
+        })
+    )
+
+
+def rewrite_row(original, question):
+    if not isinstance(question, str) or not question.strip():
+        raise InvalidResult("empty_paraphrase")
+    parent = original["question_id"]
+    return dict(original, question_id="p-" + parent[2:], original_question_id=parent, variant="paraphrase",
+                question=question.strip())
 
 
 def validate_rows(rows, quota, documents, *, partial=False, chunks=False):
@@ -475,6 +514,13 @@ def report(output, store, limiter, manifest, status, *, export=False):
     counts = Counter((row["question_type"], row["variant"]) for row in data)
     decisions = Counter((row["category"], row["variant"], row["reason"]) for row in candidates)
     stats = limiter.stats()
+    local = store.rows("local_metric")
+    if local:
+        stats["local_graph"] = {
+            stage: {metric: sum(row[metric] for row in local if row["stage"] == stage)
+                    for metric in ("seconds", "nodes", "windows")}
+            for stage in sorted({row["stage"] for row in local})
+        }
     if "models" in stats and (uri := os.environ.get("MLFLOW_TRACKING_URI")):
         from cgraph.ragas_testset import log_mlflow
 
@@ -512,13 +558,16 @@ def git_revision():
 
 
 def build_manifest(count, docs, corpus_sha, config, *, dataset="Corpus200", corpus_manifest_sha=None,
-                   routing=None, scope=None):
+                   routing=None, scope=None, batch=None):
     names = ("corpus200_ragas.py", "corpus200_ragas_api.py", "corpus200_ragas_graph.py")
     dependencies = ("ragas", "httpx", "langchain-core", "pydantic", "rapidfuzz", "tiktoken",
                     "torch", "transformers", "numpy", "tqdm", "filelock")
     if routing:
         names += ("ragas_router.py", "ragas_testset.py", "ragas_corpus.py")
-    manifest = {"schema_version": 2 if routing else 1, "dataset": dataset, "corpus_sha256": corpus_sha,
+    if batch:
+        names += ("ragas_batch.py", "ragas_local.py")
+        dependencies += ("gliner2",)
+    manifest = {"schema_version": 3 if batch else 2 if routing else 1, "dataset": dataset, "corpus_sha256": corpus_sha,
             "corpus_manifest_sha256": corpus_manifest_sha or file_sha(CORPUS_MANIFEST), "question_count": count,
             "document_ids": [doc["document_id"] for doc in docs],
             "licenses": dict(Counter(doc.get("license") or "unknown" for doc in docs)),
@@ -535,6 +584,10 @@ def build_manifest(count, docs, corpus_sha, config, *, dataset="Corpus200", corp
         manifest.update(router=routing.model_dump(mode="json"), quota_scope=scope)
         manifest.pop("model")
         manifest.pop("plan_only")
+    if batch:
+        from cgraph.ragas_local import ner_identity
+
+        manifest.update(batch=batch.model_dump(mode="json"), local_ner=ner_identity())
     return manifest
 
 
@@ -598,14 +651,21 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
     with (http_client(key, config, args.workers) as client,
           ThreadPoolExecutor(max_workers=args.workers, thread_name_prefix="groq") as pool,
           ThreadPoolExecutor(max_workers=1, thread_name_prefix="e5") as cpu):
-        routed = manifest["schema_version"] == 2
+        routed = manifest["schema_version"] >= 2
         if routed:
             gateway = limiter
             gateway.client, gateway.encoding = client, encoding
         else:
             gateway = Groq(client, limiter, encoding, config.seed)
-        llm = RagasLLM(gateway, pool)
+        optimized = manifest["schema_version"] == 3
+        llm = RagasLLM(gateway, pool, compact=optimized)
         embeddings = LocalE5(args.embedding_model, store, cpu, stop)
+        if optimized:
+            from cgraph.ragas_batch import BatchQuestions, BatchSettings
+            from cgraph.ragas_local import LocalNER
+
+            batch = BatchSettings.model_validate(manifest["batch"])
+            embeddings.batch_size = batch.local_batch_size
         dataset = manifest["dataset"]
         for stage in stages:
             if stop.is_set():
@@ -613,14 +673,17 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
             if store.get("stage", stage) is not None and (routed or stage != "export"):
                 continue
             if stage == "graph":
-                graph_llm = RagasLLM(gateway, pool, role="graph")
+                graph_llm = RagasLLM(gateway, pool, role="graph", compact=optimized)
+                ner = LocalNER(args.ner_model, batch.local_batch_size, stop) if optimized else None
                 graph = asyncio.run(build_graph(docs, graph_llm, embeddings, store, config, args.workers,
-                                                stop, refresh, dataset=dataset))
+                                                stop, refresh, dataset=dataset, local_ner=ner))
                 atomic_text(output / "ragas_graph.json", json_text(store.get("graph", "complete")) + "\n")
                 result = {"nodes": len(graph.nodes), "relationships": len(graph.relationships)}
             elif stage in ("originals", "paraphrases"):
-                questions = Questions(store, config, manifest["targets"], embeddings, llm, gateway,
-                                      args.workers, stop, refresh, pool=pool if routed else None)
+                parameters = (store, config, manifest["targets"], embeddings, llm, gateway,
+                              args.workers, stop, refresh)
+                questions = (BatchQuestions(*parameters, settings=batch) if optimized
+                             else Questions(*parameters, pool=pool if routed else None))
                 if stage == "originals":
                     questions.originals(graph_load(store.get("graph", "complete")))
                 else:
@@ -637,7 +700,7 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
             store.put("stage", stage, result)
 
 
-def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_sha=None, routing=None):
+def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_sha=None, routing=None, batch=None):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(output / ".run.lock", timeout=0):
@@ -659,8 +722,8 @@ def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_
                 if sig is not None:
                     previous_handlers[sig] = signal.signal(sig, interrupt)
             existing = store.get("run", "manifest")
-            if existing and existing["schema_version"] != (2 if routing else 1):
-                raise ValueError("Для checkpoint v1 сначала выполните --stage migrate в новый каталог")
+            if existing and existing["schema_version"] != (3 if batch else 2 if routing else 1):
+                raise ValueError("Версия checkpoint отличается. Выберите --profile или миграцию в новый каталог")
             existing_count = existing["question_count"] if existing else None
             count = args.count if args.count is not None else (existing_count or 1000)
             if args.smoke_documents is not None:
@@ -672,7 +735,7 @@ def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_
                 raise ValueError("Для smoke-поднабора допускается до 12 вопросов")
             scope = args.quota_scope if routing else None
             manifest = build_manifest(count, docs, corpus_sha, config, dataset=dataset,
-                                      corpus_manifest_sha=corpus_manifest_sha, routing=routing, scope=scope)
+                                      corpus_manifest_sha=corpus_manifest_sha, routing=routing, scope=scope, batch=batch)
             if routing:
                 manifest["quota_db"] = str(args.quota_db.resolve())
             if existing is not None and any(existing.get(field) != value for field, value in manifest.items()):
@@ -689,8 +752,16 @@ def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_
                 from cgraph.ragas_router import Ledger, Router
 
                 configuration["router"] = manifest["router"]
+                if batch:
+                    configuration["batch"] = manifest["batch"]
+                historic = manifest.get("migration", {}).get("quota_history")
+                if historic is not None and not args.quota_db.is_file():
+                    raise ValueError("Для продолжения после миграции требуется исходный общий реестр квот")
                 ledger = Ledger(args.quota_db.resolve(), scope, manifest["run_id"], config.groq)
-                ledger.import_v1(store)
+                if historic is None:
+                    ledger.import_v1(store)
+                else:
+                    ledger.verify_history(historic)
                 limiter = Router(None, ledger, store, routing, None, config.seed, stop)
             else:
                 limiter = RateLimiter(store, config.groq, stop, wait_daily=args.wait_daily)

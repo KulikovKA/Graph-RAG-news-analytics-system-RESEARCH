@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import random
+import time
 from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
@@ -22,7 +23,7 @@ from ragas.testset.synthesizers import (
     SingleHopSpecificQuerySynthesizer,
 )
 from ragas.testset.synthesizers.multi_hop.base import MultiHopScenario
-from ragas.testset.synthesizers.single_hop.specific import SingleHopScenario
+from ragas.testset.synthesizers.single_hop.base import SingleHopScenario
 from ragas.testset.transforms import CosineSimilarityBuilder, EmbeddingExtractor, OverlapScoreBuilder
 from ragas.testset.transforms.extractors import NERExtractor, SummaryExtractor
 from ragas.testset.transforms.extractors.llm_based import ThemesExtractor
@@ -35,11 +36,12 @@ EXTRACTION_ATTEMPT = ContextVar("extraction_attempt", default=0)
 
 
 class RagasLLM(BaseRagasLLM):
-    def __init__(self, gateway, executor, *, role="generation"):
+    def __init__(self, gateway, executor, *, role="generation", compact=False):
         super().__init__(run_config=RunConfig(max_retries=1))
         self.gateway = gateway
         self.executor = executor
         self.role = role
+        self.compact = compact
 
     def generate_text(self, prompt, n=1, temperature=None, stop=None, callbacks=None):
         if n != 1 or stop:
@@ -51,7 +53,14 @@ class RagasLLM(BaseRagasLLM):
         attempt = EXTRACTION_ATTEMPT.get()
         if attempt:
             system += f" Output recovery attempt {attempt}: keep the result concise and strictly valid JSON."
-        body = self.gateway.complete(prompt.to_string(), system=system, role=self.role)
+        text = prompt.to_string()
+        if self.compact and "\n--------EXAMPLES-----------\n" in text:
+            body = self.gateway.cached(text, system=system, role=self.role)
+            if body is None:
+                body = self.gateway.complete(without_examples(text), system=system, role=self.role,
+                                             max_completion_tokens=640)
+        else:
+            body = self.gateway.complete(text, system=system, role=self.role)
         try:
             choice = body["choices"][0]
             text = choice["message"]["content"]
@@ -70,6 +79,14 @@ class RagasLLM(BaseRagasLLM):
         return response.generations[0][0].generation_info["finish"] == "stop"
 
 
+def without_examples(text):
+    header, marker, _ = text.partition("\n--------EXAMPLES-----------\n")
+    if not marker:
+        return text
+    _, boundary, actual = text.rpartition("\nNow perform the same with the following input\n")
+    return header + "\n" + actual if boundary else text
+
+
 class LocalE5(BaseRagasEmbeddings):
     def __init__(self, path, store, executor, stop):
         super().__init__()
@@ -78,34 +95,53 @@ class LocalE5(BaseRagasEmbeddings):
         self.executor = executor
         self.stop = stop
         self.model = None
+        self.batch_size = 1
+        self.batches = 0
+        self.encoding_seconds = 0.0
+        self.load_seconds = 0.0
         self.set_run_config(RunConfig(max_retries=1))
 
     def embed_query(self, text):
-        key = digest(text)
-        cached = self.store.get("embedding", key)
-        if cached is not None:
-            return cached
+        return self.embed_documents([text])[0]
+
+    def encode(self, texts):
         if self.stop.is_set():
             raise RunStopped("Остановка запрошена")
         import torch
         from torch.nn import functional
         if self.model is None:
             from transformers import AutoModel, AutoTokenizer
+            start = time.perf_counter()
             torch.set_num_threads(2)
             self.tokenizer = AutoTokenizer.from_pretrained(self.path, local_files_only=True)
             self.model = AutoModel.from_pretrained(self.path, local_files_only=True, use_safetensors=True).eval()
+            self.load_seconds = time.perf_counter() - start
 
-        batch = self.tokenizer("query: " + text, return_tensors="pt", truncation=True, max_length=512)
+        start = time.perf_counter()
+        batch = self.tokenizer(["query: " + text for text in texts], padding=True, return_tensors="pt",
+                               truncation=True, max_length=512)
         with torch.inference_mode():
             hidden = self.model(**batch).last_hidden_state
             mask = batch["attention_mask"].unsqueeze(-1)
             mean = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
-            vector = functional.normalize(mean, p=2, dim=1)[0].tolist()
-        self.store.put("embedding", key, vector)
-        return vector
+            output = functional.normalize(mean, p=2, dim=1).tolist()
+        self.batches += 1
+        self.encoding_seconds += time.perf_counter() - start
+        return output
 
     def embed_documents(self, texts):
-        return [self.embed_query(text) for text in texts]
+        keys = [digest(text) for text in texts]
+        unique = dict(zip(keys, texts, strict=True))
+        results = {key: self.store.get("embedding", key) for key in unique}
+        missing = [key for key, value in results.items() if value is None]
+        for start in range(0, len(missing), self.batch_size):
+            batch = missing[start:start + self.batch_size]
+            vectors = self.encode([unique[key] for key in batch])
+            with self.store.transaction() as db:
+                for key, vector in zip(batch, vectors, strict=True):
+                    self.store.write(db, "embedding", key, vector)
+                    results[key] = vector
+        return [results[key] for key in keys]
 
     async def aembed_query(self, text):
         return await asyncio.get_running_loop().run_in_executor(self.executor, self.embed_query, text)
@@ -200,7 +236,8 @@ async def extract_with_recovery(transform, node):
             EXTRACTION_ATTEMPT.reset(context)
 
 
-async def build_graph(documents, llm, embeddings, store, settings, workers, stop, refresh, *, dataset="Corpus200"):
+async def build_graph(documents, llm, embeddings, store, settings, workers, stop, refresh, *, dataset="Corpus200",
+                      local_ner=None):
     checkpoint = store.get("graph", "complete")
     if checkpoint is not None:
         return graph_load(checkpoint)
@@ -211,14 +248,26 @@ async def build_graph(documents, llm, embeddings, store, settings, workers, stop
         for start, end in (source_ranges(doc["text"]) if dataset == "Corpus500-FullText-Paired"
                            else [(0, len(doc["text"]))])
     ])
-    transforms = (
-        SummaryExtractor(llm=llm),
-        ThemesExtractor(llm=llm),
-        NERExtractor(llm=llm),
-        EmbeddingExtractor(embedding_model=embeddings, property_name="summary_embedding", embed_property_name="summary"),
-    )
-    for transform in transforms:
+    for transform in (SummaryExtractor(llm=llm), ThemesExtractor(llm=llm)):
         await extract_property(graph.nodes, transform, store, workers, stop, refresh)
+    if local_ner is None:
+        for transform in (NERExtractor(llm=llm), EmbeddingExtractor(embedding_model=embeddings,
+                          property_name="summary_embedding", embed_property_name="summary")):
+            await extract_property(graph.nodes, transform, store, workers, stop, refresh)
+    else:
+        from cgraph.ragas_local import graph_property
+
+        async def detect(texts):
+            return await asyncio.get_running_loop().run_in_executor(embeddings.executor, local_ner.extract, texts)
+
+        async def encode(texts):
+            return await embeddings.aembed_documents(texts), 0
+
+        await graph_property(graph.nodes, "entities", "page_content", store, detect,
+                             local_ner.batch_size, stop, refresh)
+        local_ner.model = None
+        await graph_property(graph.nodes, "summary_embedding", "summary", store, encode,
+                             embeddings.batch_size, stop, refresh)
 
     builders = (
         CosineSimilarityBuilder(property_name="summary_embedding", new_property_name="summary_similarity",
