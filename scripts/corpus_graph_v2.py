@@ -208,9 +208,7 @@ def run_graph(driver, target, output, config, options, *, delta=None, model=None
     input_plan = delta_identity(delta) if delta is not None else None
     corpus200 = corpus200_order is not None
     if namespace is not None:
-        import re
-        if (not re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", namespace)
-                or not corpus200):
+        if not publication.isolated_corpus_namespace(namespace) or not corpus200:
             raise ValueError("An isolated Corpus500 namespace requires a pinned document prefix")
     if phase not in (None, "embeddings", "shared_concepts", "validation", "publish"):
         raise ValueError("Invalid graph phase")

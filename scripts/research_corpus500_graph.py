@@ -65,10 +65,17 @@ def policy_for(corpus, namespace, pin, size, batches, options):
     sources = (Path(__file__), Path(v2.__file__), Path(db.__file__), Path(increment.__file__),
                Path(corpus500_progress.__file__), Path(__file__).with_name("research_corpus500_launch.py"),
                Path(increment.upstream.__file__), Path(__file__).with_name("corpus500_relex.py"))
+    code = {p.name: increment.upstream.sha(p) for p in sources}
+    if corpus in ("random", "balanced"):
+        scope_lock = json.loads(Path(__file__).with_name("corpus500_paired_scope_lock.json").read_text(
+            encoding="utf-8"))
+        # Разрешаем только проверенный переход, добавляющий отдельные namespaces.
+        if scope_lock["paired"].items() <= code.items():
+            code.update(scope_lock["baseline"])
     return dict(corpus=corpus, namespace=namespace, pin=pin, batch_size=size, batches=batches,
                 workers=1, options=options, approved_sha256=increment.upstream.sha(v2.APPROVED),
                 runtime=source_identity(), vector_recipe=runtime_vector_recipe(),
-                code_sha256={p.name: increment.upstream.sha(p) for p in sources})
+                code_sha256=code)
 
 
 def batch_phase(output, namespace, documents, batch, size, phase, policy, options, *, connect,

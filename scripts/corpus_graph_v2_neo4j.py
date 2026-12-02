@@ -32,6 +32,13 @@ class AppendBudgetExceeded(ValueError):
     """План превышает допуск до первой записи."""
 
 
+def isolated_corpus_namespace(namespace):
+    return re.fullmatch(
+        r"corpus500_(?:random|balanced|paired_abstract|paired_fulltext|smoke_[a-z0-9_]{1,48})",
+        namespace,
+    ) is not None
+
+
 def is_memory_failure(error):
     return str(getattr(error, "code", "")).endswith(".MemoryPoolOutOfMemoryError")
 
@@ -183,7 +190,7 @@ def isolated(tx, namespace=None):
                 nonlocal allowed
                 for row in rows:
                     ns = row["properties"].get("namespace", "")
-                    if re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", ns):
+                    if isolated_corpus_namespace(ns):
                         allowed = True
                     else:
                         yield row
@@ -305,7 +312,7 @@ def publish_append(driver, database, previous, target, *, max_bytes=None, progre
         remove_nodes, remove_edges, put_nodes, put_edges, estimated = append_properties(previous, target)
     size = sum(map(len, (remove_nodes, remove_edges, put_nodes, put_edges)))
     if namespace is not None:
-        if not re.fullmatch(r"corpus500_(?:random|balanced|smoke_[a-z0-9_]{1,48})", namespace):
+        if not isolated_corpus_namespace(namespace):
             raise ValueError("Invalid isolated corpus namespace")
         for payload in (previous, target):
             if payload is not None and any(

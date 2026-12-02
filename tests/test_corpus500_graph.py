@@ -32,14 +32,18 @@ class ScopedMemory(MemoryNeo4j):
         return super().run(query, **kwargs)
 
 
-def test_two_namespaces_two_generations_and_commit_crash_replay(tmp_path, monkeypatch):
+@pytest.mark.parametrize("names", [
+    ("corpus500_random", "corpus500_balanced"),
+    ("corpus500_paired_abstract", "corpus500_paired_fulltext"),
+])
+def test_two_namespaces_two_generations_and_commit_crash_replay(tmp_path, monkeypatch, names):
     server = ScopedMemory()
     protected = dict(label="ScientificWork", properties={"namespace": "corpus200", "key": "untouched"})
     server.nodes["untouched"] = deepcopy(protected)
     options = dict(threads=1, max_seconds=30, max_rss=2**30, checkpoint_every=1)
     parent = None
     original_write = v2.write_checked
-    for namespace in ("corpus500_random", "corpus500_balanced"):
+    for namespace in names:
         output = tmp_path / namespace
         for batch, keys in enumerate(("a", "ab"), 1):
             marker = runner.current(output)
@@ -67,12 +71,12 @@ def test_two_namespaces_two_generations_and_commit_crash_replay(tmp_path, monkey
             assert result["counts"]["nodes"]["RELEXDocument"] == batch
             assert result["readback"]["cross_namespace"] == 0
         if parent is not None:
-            assert {k: v for k, v in server.nodes.items() if v["properties"]["namespace"] == "corpus500_random"} == parent
+            assert {k: v for k, v in server.nodes.items() if v["properties"]["namespace"] == names[0]} == parent
         parent = {k: deepcopy(v) for k, v in server.nodes.items() if v["properties"]["namespace"] == namespace}
     assert server.nodes["untouched"] == protected
     payload = v2.saved_payload(output / "generations" / runner.current(output)["request"])
     with pytest.raises(ValueError, match="namespace differs"):
-        db.publish_append(server, "neo4j", None, payload, namespace="corpus500_random")
+        db.publish_append(server, "neo4j", None, payload, namespace=names[0])
 
 
 def test_batch_stage_resume_order_policy_and_failure_status(tmp_path, monkeypatch):
