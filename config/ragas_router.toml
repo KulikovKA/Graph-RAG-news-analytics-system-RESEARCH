@@ -1,0 +1,37 @@
+# Публичные лимиты Groq Free Plan. Значения аккаунта сверяются отдельно.
+[models.oss120]
+model = "openai/gpt-oss-120b"
+rpm = 30
+tpm = 8000
+rpd = 1000
+tpd = 200000
+reasoning_effort = "low"
+include_reasoning = false
+
+[models.oss20]
+model = "openai/gpt-oss-20b"
+rpm = 30
+tpm = 8000
+rpd = 1000
+tpd = 200000
+reasoning_effort = "low"
+include_reasoning = false
+
+[models.qwen]
+model = "qwen/qwen3.8-27b"
+rpm = 30
+tpm = 8000
+rpd = 1000
+tpd = 200000
+reasoning_effort = "none"
+token_multiplier = 1.25
+
+# Для доступной Llama добавьте models.llama с model="llama-3.3-70b-versatile"
+# и лимитами аккаунта, затем добавьте "llama" в выбранные маршруты.
+
+[routes]
+graph = ["oss20", "qwen", "oss120"]
+generation = ["oss120", "qwen", "oss20"]
+validation = ["oss120", "qwen", "oss20"]
+paraphrase = ["qwen", "oss20", "oss120"]
+duplicate = ["oss120", "qwen", "oss20"]

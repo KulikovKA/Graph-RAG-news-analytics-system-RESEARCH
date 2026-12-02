@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import random
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from uuid import NAMESPACE_URL, uuid5
@@ -34,10 +35,11 @@ EXTRACTION_ATTEMPT = ContextVar("extraction_attempt", default=0)
 
 
 class RagasLLM(BaseRagasLLM):
-    def __init__(self, gateway, executor):
+    def __init__(self, gateway, executor, *, role="generation"):
         super().__init__(run_config=RunConfig(max_retries=1))
         self.gateway = gateway
         self.executor = executor
+        self.role = role
 
     def generate_text(self, prompt, n=1, temperature=None, stop=None, callbacks=None):
         if n != 1 or stop:
@@ -49,7 +51,7 @@ class RagasLLM(BaseRagasLLM):
         attempt = EXTRACTION_ATTEMPT.get()
         if attempt:
             system += f" Output recovery attempt {attempt}: keep the result concise and strictly valid JSON."
-        body = self.gateway.complete(prompt.to_string(), system=system)
+        body = self.gateway.complete(prompt.to_string(), system=system, role=self.role)
         try:
             choice = body["choices"][0]
             text = choice["message"]["content"]
@@ -112,15 +114,32 @@ class LocalE5(BaseRagasEmbeddings):
         return await asyncio.get_running_loop().run_in_executor(self.executor, self.embed_documents, texts)
 
 
-def source_node(doc):
+def source_node(doc, dataset="Corpus200", start=0, end=None):
     document_id = doc["document_id"]
     text = doc["text"]
-    return Node(id=uuid5(NAMESPACE_URL, f"Corpus200:{document_id}:{doc['text_sha256']}"), type=NodeType.CHUNK,
-                properties={"page_content": text, "document_metadata": {
+    end = len(text) if end is None else end
+    identity = f"{dataset}:{document_id}:{doc['text_sha256']}"
+    if start or end != len(text):
+        identity += f":{start}:{end}"
+    return Node(id=uuid5(NAMESPACE_URL, identity), type=NodeType.CHUNK,
+                properties={"page_content": text[start:end], "document_metadata": {
                     "document_id": document_id, "text_sha256": doc["text_sha256"], "title": doc["title"],
                     "doi": doc.get("doi"), "source_url": doc.get("source_url") or doc.get("openalex_id"),
-                    "license": doc.get("license"), "start": 0, "end": len(text),
+                    "license": doc.get("license"), "start": start, "end": end,
                 }})
+
+
+def source_ranges(text):
+    start = 0
+    while start < len(text):
+        end = min(start + 3000, len(text))
+        if end < len(text):
+            boundary = max(text.rfind(" ", start + 1500, end), text.rfind("\n", start + 1500, end))
+            if boundary >= 0:
+                end = boundary + 1
+        if text[start:end].strip():
+            yield start, end
+        start = end
 
 
 def graph_dump(graph):
@@ -181,12 +200,17 @@ async def extract_with_recovery(transform, node):
             EXTRACTION_ATTEMPT.reset(context)
 
 
-async def build_graph(documents, llm, embeddings, store, settings, workers, stop, refresh):
+async def build_graph(documents, llm, embeddings, store, settings, workers, stop, refresh, *, dataset="Corpus200"):
     checkpoint = store.get("graph", "complete")
     if checkpoint is not None:
         return graph_load(checkpoint)
 
-    graph = KnowledgeGraph(nodes=[source_node(doc) for doc in documents])
+    graph = KnowledgeGraph(nodes=[
+        source_node(doc, dataset, start, end)
+        for doc in documents
+        for start, end in (source_ranges(doc["text"]) if dataset == "Corpus500-FullText-Paired"
+                           else [(0, len(doc["text"]))])
+    ])
     transforms = (
         SummaryExtractor(llm=llm),
         ThemesExtractor(llm=llm),
@@ -201,19 +225,33 @@ async def build_graph(documents, llm, embeddings, store, settings, workers, stop
                                 threshold=settings.summary_similarity),
         OverlapScoreBuilder(threshold=settings.entity_overlap),
     )
-    for builder in tqdm(builders, unit="transform", desc="Связи RAGAS"):
-        if stop.is_set():
-            raise RunStopped("Остановка запрошена")
-        name = builder.new_property_name
-        payload = store.get("graph_edges", name)
-        if payload is None:
-            edges = await builder.transform(graph)
-            for edge in edges:
-                edge.id = uuid5(NAMESPACE_URL, f"Corpus200:{edge.source.id}:{edge.type}:{edge.target.id}")
-            edges.sort(key=lambda edge: str(edge.id))
-            payload = [edge.model_dump(mode="json") for edge in edges]
-            store.put("graph_edges", name, payload)
-        graph.relationships.extend(load_edges(graph.nodes, payload))
+    chunked = dataset == "Corpus500-FullText-Paired"
+    nodes = list(graph.nodes)
+    if chunked:
+        random.Random(settings.seed).shuffle(nodes)
+    size = 96 if chunked else max(len(nodes), 1)
+    groups = [nodes[start:start + size] for start in range(0, len(nodes), size)]
+    with tqdm(total=len(builders) * len(groups), unit="group", desc="Связи RAGAS") as progress:
+        for builder in builders:
+            for index, group in enumerate(groups):
+                if stop.is_set():
+                    raise RunStopped("Остановка запрошена")
+                name = builder.new_property_name + (f":{index}" if chunked else "")
+                payload = store.get("graph_edges", name)
+                if payload is None:
+                    edges = await builder.transform(KnowledgeGraph(nodes=group))
+                    if chunked:
+                        score = builder.new_property_name
+                        if isinstance(builder, OverlapScoreBuilder):
+                            score = f"{builder.property_name}_{score}"
+                        edges = bounded_edges(edges, score)
+                    for edge in edges:
+                        edge.id = uuid5(NAMESPACE_URL, f"{dataset}:{edge.source.id}:{edge.type}:{edge.target.id}")
+                    edges.sort(key=lambda edge: str(edge.id))
+                    payload = [edge.model_dump(mode="json") for edge in edges]
+                    store.put("graph_edges", name, payload)
+                graph.relationships.extend(load_edges(group, payload))
+                progress.update()
     store.put("graph", "complete", graph_dump(graph))
     return graph
 
@@ -283,18 +321,36 @@ def seeded_random(seed):
 def subgraphs(graph, category, seed):
     nodes = {node.id: node for node in graph.nodes}
     if category == "single_hop_specific":
-        jobs = [KnowledgeGraph(nodes=[node]) for node in graph.nodes if node.get_property("entities")]
-    else:
-        edges = [edge for edge in graph.relationships if (
-            edge.type == "entities_overlap" if category == "multi_hop_specific"
-            else edge.get_property("summary_similarity") and all(
-                nodes[node.id].get_property("themes") for node in (edge.source, edge.target)
-            )
-        )]
-        jobs = [KnowledgeGraph(nodes=[nodes[edge.source.id], nodes[edge.target.id]], relationships=[edge])
-                for edge in edges if edge.source.id != edge.target.id]
-    random.Random(seed).shuffle(jobs)
-    return jobs
+        candidates = [node for node in graph.nodes if node.get_property("entities")]
+        random.Random(seed).shuffle(candidates)
+        yield from (KnowledgeGraph(nodes=[node]) for node in candidates)
+        return
+    edges = [edge for edge in graph.relationships if edge.source.id != edge.target.id and (
+        edge.type == "entities_overlap" if category == "multi_hop_specific"
+        else edge.get_property("summary_similarity") and all(
+            nodes[node.id].get_property("themes") for node in (edge.source, edge.target)
+        )
+    )]
+    random.Random(seed).shuffle(edges)
+    for edge in edges:
+        yield KnowledgeGraph(nodes=[nodes[edge.source.id], nodes[edge.target.id]], relationships=[edge])
+
+
+def distinct_sources(edge):
+    return (edge.source.properties["document_metadata"]["document_id"]
+            != edge.target.properties["document_metadata"]["document_id"])
+
+
+def bounded_edges(edges, score):
+    eligible = sorted((edge for edge in edges if distinct_sources(edge)),
+                      key=lambda edge: (-edge.properties[score], edge.source.id, edge.target.id))
+    retained, degrees = [], Counter()
+    for edge in eligible:
+        source, target = edge.source.id, edge.target.id
+        if degrees[source] < 12 and degrees[target] < 12:
+            retained.append(edge)
+            degrees.update((source, target))
+    return retained
 
 
 def generate_batch(view, category, job, size, seed, llm, embedding, store, workers):

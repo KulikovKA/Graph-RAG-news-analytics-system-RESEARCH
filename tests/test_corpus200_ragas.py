@@ -373,3 +373,35 @@ def test_sigint_prevents_new_http_and_leaves_result_available_after_resume(tmp_p
     assert api.object("completed at interrupt", system="JSON") == {"ok": True}
     api.client.close()
     resumed.close()
+
+
+def test_routed_ragas_finishes_and_resumes_without_repeating_stages(tmp_path, monkeypatch, documents):
+    from cgraph import corpus200_ragas_graph as graph, ragas_testset
+    from cgraph.ragas_router import RouterConfig
+
+    mock = SyntheticResponses(documents)
+    config = cli.Config.model_validate(tomllib.loads(cli.DEFAULT_CONFIG.read_text(encoding="utf-8")))
+    config = config.model_copy(update={"batch_size": 2, "lexical_duplicate_threshold": 0.99})
+    router = RouterConfig.model_validate(tomllib.loads(ragas_testset.DEFAULT_ROUTER.read_text(encoding="utf-8")))
+    router = router.model_copy(update={"models": {name: model.model_copy(update={"rpm": 600, "tpm": 250000})
+                                                  for name, model in router.models.items()}})
+    monkeypatch.setenv("RAGAS_DO_NOT_TRACK", "true")
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    monkeypatch.setattr(cli, "http_client", lambda *_: httpx.Client(transport=httpx.MockTransport(mock)))
+    monkeypatch.setattr(cli, "secret", lambda: "synthetic")
+    monkeypatch.setattr(cli, "verified_embedding", lambda *_: None)
+    monkeypatch.setattr(cli, "tokenizer", Encoding)
+    monkeypatch.setattr(graph, "LocalE5", FakeE5)
+    output = tmp_path / "output"
+    common = ["--output", str(output), "--quota-db", str(tmp_path / "shared.sqlite3")]
+    opts = ragas_testset.parse_args(common + ["--count", "4", "--confirm-free-tier"])
+    assert cli.run(opts, config, documents, "synthetic", routing=router) == 0
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "PASS"
+    stats = json.loads((output / "api_stats.json").read_text(encoding="utf-8"))
+    assert len(stats["models"]) == 3 and stats["fallback_attempts"] > 0
+    assert all(row["prompt_tokens"] > 0 for row in stats["models"].values())
+    before = mock.requests
+    assert cli.run(ragas_testset.parse_args(common + ["--resume"]), config, documents, "synthetic", routing=router) == 0
+    assert mock.requests == before
+    assert json.loads((output / "manifest.json").read_text(encoding="utf-8")) == manifest

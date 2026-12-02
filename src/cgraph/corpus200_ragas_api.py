@@ -70,7 +70,7 @@ def utc_time(timestamp):
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, legacy=True):
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -89,8 +89,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS quota (
                 name TEXT PRIMARY KEY, remaining INTEGER, reset REAL
             );
-            UPDATE attempts SET status='interrupted' WHERE status='pending';
         """)
+        if legacy:
+            with self.db:
+                self.db.execute("UPDATE attempts SET status='interrupted' WHERE status='pending'")
 
     @contextmanager
     def transaction(self):
@@ -329,7 +331,7 @@ class Groq:
                 self.limiter.failure = exc
         return self.limiter.failure
 
-    def complete(self, prompt, *, system=None, max_completion_tokens=None):
+    def complete(self, prompt, *, system=None, max_completion_tokens=None, role=None):
         messages = [{"role": "user", "content": prompt}]
         if system:
             messages.insert(0, {"role": "system", "content": system})
@@ -410,8 +412,12 @@ class Groq:
                 raise ProviderError(f"Groq HTTP {status}")
         raise ProviderError("Исчерпаны попытки Groq")
 
-    def object(self, prompt, *, system):
-        body = self.complete(prompt, system=system)
+    def object(self, prompt, *, system, role=None):
+        body = self.complete(prompt, system=system, role=role)
+        return self.parse_object(body)
+
+    @staticmethod
+    def parse_object(body):
         try:
             choice = body["choices"][0]
             if choice["finish_reason"] != "stop":
