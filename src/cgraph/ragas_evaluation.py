@@ -236,6 +236,8 @@ def compare_arm(version_name, config, routing, args, folder, stop, encoding, cas
             except (ProviderError, RunStopped) as exc:
                 result.update(status="BLOCKED", reason=str(exc))
             result["categories"][category] = metrics(store, ledger, before, category, facts, keys, time.perf_counter() - start)
+            if parent and optimized and result["status"] == "PASS" and not result["categories"][category]["accepted"]:
+                result.update(status="FAIL", reason=f"Ноль принятых в {category}, парный контроль остановлен")
             if result["status"] != "PASS":
                 break
         result["local_e5"] = dict(batches=embeddings.batches, load_seconds=embeddings.load_seconds,

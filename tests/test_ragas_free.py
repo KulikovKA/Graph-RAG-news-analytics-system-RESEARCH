@@ -1,14 +1,15 @@
 import json
 import threading
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import httpx
 import pytest
 
-from cgraph import ragas_testset
+from cgraph import ragas_evaluation, ragas_testset
 from cgraph.corpus200_ragas_api import Store
-from cgraph.ragas_batch import BatchCalls, BatchSettings, response_items, schema_for, verdict_shape
+from cgraph.ragas_batch import BatchCalls, BatchSettings, response_items, schema_for, synthesize, verdict_shape
 from cgraph.ragas_openrouter import CANDIDATES, discover, with_models
 from cgraph.ragas_router import Ledger, QuotasExhausted, Router, RouterConfig
 from test_corpus200_ragas import Clock, Encoding, llm_response, profile
@@ -112,3 +113,31 @@ def test_daily_fallback_across_providers_and_shared_free_account(tmp_path, route
         with pytest.raises(QuotasExhausted, match="account_rpd"):
             gateway.object("two", role="generation", system="JSON")
         assert len(requests) == 1
+
+
+def test_generation_fallback_initializes_stock_checkpoint_for_control(tmp_path, routes):
+    from cgraph.corpus200_ragas_graph import RagasLLM, SYNTHESIZERS
+
+    sent = []
+    stock = ragas_evaluation.FixtureTransport(Encoding())
+
+    def transport(request):
+        body = json.loads(request.content)
+        prompt = body["messages"][-1]["content"]
+        sent.append(prompt)
+        if "input: " not in prompt:
+            return llm_response({"items": []})
+        return stock(request)
+
+    category, _, cases, _ = next(ragas_evaluation.fixture())
+    with (closing(Store(":memory:")) as store,
+          closing(Ledger(tmp_path / "ledger.sqlite3", "test", "run", profile())) as ledger,
+          httpx.Client(transport=httpx.MockTransport(transport)) as client,
+          ThreadPoolExecutor(max_workers=1) as pool):
+        stop = threading.Event()
+        gateway = Router(client, ledger, store, routes, Encoding(), 12, stop)
+        adapter = SYNTHESIZERS[category](llm=RagasLLM(gateway, pool))
+        samples = synthesize(adapter, "test-job", category, cases[:2],
+                             BatchCalls(gateway, store, BatchSettings(), stop))
+        assert all(row.reference and row.user_input for row in samples)
+        assert len(sent) == 3 and store.count("raw_sample") == 2

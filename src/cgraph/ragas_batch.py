@@ -209,6 +209,7 @@ def scenario_contexts(synthesizer, scenario):
 def synthesize(synthesizer, job, category, scenarios, calls):
     from ragas.dataset_schema import SingleTurnSample
 
+    synthesizer.job, synthesizer.store = job, calls.store
     groups, samples = defaultdict(dict), {}
     for index, scenario in enumerate(scenarios):
         key = task_key(job, scenario)

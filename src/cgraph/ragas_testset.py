@@ -30,7 +30,10 @@ LEGACY_CODE = {
 }
 LEGACY_LOCK = "60c387eee50dd6e2241e0c61fc2ba01b9f59d7ed721e7f348e69cab6a926ee63"
 V2_CODE_DIGEST = "58c3ac9a68052f823d8b02f686d7e6790243e40eb054c96a727863dc37bdfc2c"
-V3_CODE_DIGEST = "71f3836613af0208ac6326d4c70bbaa0a57fd351527b2d6af88f1c53ba6340d3"
+V3_CODE_DIGESTS = {
+    "71f3836613af0208ac6326d4c70bbaa0a57fd351527b2d6af88f1c53ba6340d3",  # dfab021
+    "3faa7cbb4911ab7214a98306118ef8866d365267b6a39408679b76695c272308",  # 3e1c218
+}
 
 
 def quota_history(manifest):
@@ -79,7 +82,8 @@ def migrate(args, config, routing, docs, corpus_sha, corpus_manifest_sha, batch=
                                                routing=routing if batch else None, scope=args.quota_scope,
                                                batch=batch if previous_v3 else None)
             if batch:
-                if digest(old["code_sha256"]) != (V3_CODE_DIGEST if previous_v3 else V2_CODE_DIGEST):
+                authorized = V3_CODE_DIGESTS if previous_v3 else {V2_CODE_DIGEST}
+                if digest(old["code_sha256"]) not in authorized:
                     raise ValueError(f"Checkpoint записан неизвестной версией v{from_version}")
                 expected["code_sha256"] = old["code_sha256"]
                 expected["quota_db"] = str(args.quota_db.resolve())
@@ -132,7 +136,8 @@ def migrate(args, config, routing, docs, corpus_sha, corpus_manifest_sha, batch=
             new.update(run_id=old["run_id"] if batch else "v1-" + digest(old), quota_db=str(args.quota_db.resolve()),
                        started_utc=old["started_utc"], initial_git_revision=pipeline.git_revision(), migration=migration)
             with store.transaction() as db:
-                archive = "v3_previous_manifest" if previous_v3 else ("v2_manifest" if batch else "legacy_manifest")
+                archive = (f"v3_manifest_{digest(old['code_sha256'])[:12]}" if previous_v3
+                           else "v2_manifest" if batch else "legacy_manifest")
                 Store.write(db, "run", archive, old)
                 Store.write(db, "run", "manifest", new)
             (work / "ragas_graph.json").write_bytes(graph_file)
@@ -315,6 +320,7 @@ def parse_args(argv):
     parser.add_argument("--confirm-free-tier", action="store_true")
     parser.add_argument("--free-providers", action="store_true")
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--single-protocol", action="store_true")
     return parser.parse_args(argv)
 
 

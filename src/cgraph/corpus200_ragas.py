@@ -687,6 +687,7 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
         if routed:
             gateway = limiter
             gateway.client, gateway.encoding = client, encoding
+            gateway.force_single = getattr(args, "single_protocol", False)
             if multi_provider and needs_inference:
                 from cgraph.ragas_openrouter import configure
 
@@ -700,11 +701,11 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
                 if getattr(args, "preflight", False):
                     from cgraph.ragas_evaluation import paired_resume_check
 
-                    gateway.force_single = not paired_resume_check(gateway, args, config, output)
+                    gateway.force_single = not paired_resume_check(gateway, args, config, output) or gateway.force_single
         else:
             gateway = Groq(client, limiter, encoding, config.seed)
         optimized = manifest["schema_version"] == 3
-        llm = RagasLLM(gateway, pool, compact=optimized)
+        llm = RagasLLM(gateway, pool, compact=optimized and not gateway.force_single)
         embeddings = LocalE5(args.embedding_model, store, cpu, stop)
         if optimized:
             from cgraph.ragas_batch import BatchQuestions, BatchSettings
