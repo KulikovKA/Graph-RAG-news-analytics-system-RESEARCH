@@ -22,6 +22,11 @@ PILOT = dict(zip(pipeline.CATEGORIES, ((10, 3), (15, 4), (15, 3)), strict=True))
 VARIANTS = ("original", "paraphrase")
 METHOD = "RAGAS-inspired testset generation with direct Codex generation"
 EMBEDDING = pipeline.ROOT.parent / "embedding-models/intfloat__e5-small-v2"
+CORPUS200_TARGETS = dict(zip(pipeline.CATEGORIES, (
+    dict(original=53, paraphrase=22),
+    dict(original=84, paraphrase=36),
+    dict(original=73, paraphrase=32),
+), strict=True))
 
 
 def read(path):
@@ -30,6 +35,10 @@ def read(path):
 
 def write(path, value):
     pipeline.atomic_text(path, json_text(value) + "\n")
+
+
+def protocol_targets(dataset):
+    return CORPUS200_TARGETS if dataset == "Corpus200" else pipeline.targets(500)
 
 
 def records(items, allowed):
@@ -91,7 +100,7 @@ def initialize(args):
         raise ValueError("Файл графа расходится с исходным checkpoint")
     if args.corpus == "Corpus200" and len(baseline) != 25:
         raise ValueError("Для Corpus200 ожидается актуальный checkpoint с 25 принятыми вопросами")
-    quota = pipeline.targets(1000)
+    quota = protocol_targets(args.corpus)
     counts = pipeline.validate_rows(baseline, quota, docs, partial=True, chunks=chunks)
     config = pipeline.Config.model_validate(tomllib.loads(pipeline.DEFAULT_CONFIG.read_text(encoding="utf-8")))
     if config.embedding_revision != source_manifest["embedding_revision"]:
@@ -102,8 +111,9 @@ def initialize(args):
                for variant, amount in zip(VARIANTS, amounts, strict=True)):
             raise ValueError("Базовый checkpoint не оставляет места для квоты пилота")
     provenance = {key for kind, key, _ in inherited if kind == "question_provenance"}
-    manifest = dict(method=METHOD, schema_version=3, dataset=args.corpus, question_count=1000, targets=quota,
-                    run_id="codex-v1-" + digest([corpus_sha, graph_sha, baseline, config.model_dump()]),
+    manifest = dict(method=METHOD, schema_version=3, dataset=args.corpus,
+                    question_count=sum(sum(cell.values()) for cell in quota.values()), targets=quota,
+                    run_id="codex-v2-" + digest([corpus_sha, graph_sha, baseline, config.model_dump(), quota]),
                     licenses=source_manifest["licenses"], corpus_sha256=corpus_sha,
                     corpus_manifest_sha256=manifest_sha, graph_sha256=graph_sha, baseline=counts,
                     baseline_sha256=digest(baseline), source_manifest_sha256=file_sha(source / "manifest.json"),
@@ -129,6 +139,82 @@ def initialize(args):
         write(work / "configuration.json", config.model_dump())
         write(work / "manifest.json", manifest)
         work.rename(output)
+
+
+def quota_selection(rows, provenance, quota):
+    def ordering(row):
+        trace = provenance.get(row["question_id"], {})
+        return trace.get("batch_id", ""), row["question_id"]
+
+    kept, overflow = set(), []
+    counts = Counter()
+    for variant in VARIANTS:
+        for row in sorted((row for row in rows if row["variant"] == variant), key=ordering):
+            key, category = row["question_id"], row["question_type"]
+            trace = provenance.get(key, {})
+            parent = row["original_question_id"]
+            if counts[(category, variant)] < quota[category][variant] and (parent is None or parent in kept):
+                counts[(category, variant)] += 1
+                kept.add(key)
+            else:
+                overflow.append(dict(question=row, provenance=trace,
+                                     reason="parent_outside_quota" if parent and parent not in kept else "quota"))
+    return overflow
+
+
+def migrate_targets(args):
+    source, output = args.source.resolve(), args.output
+    if output.exists() or output.is_relative_to(source):
+        raise ValueError("Нужен новый выходной каталог вне исходного checkpoint")
+    if not (source / "manifest.json").is_file() or not (source / "state.sqlite3").is_file():
+        raise ValueError("Исходный checkpoint Codex отсутствует")
+    quota = protocol_targets("Corpus200")
+    with FileLock(str(source) + ".lock", timeout=0):
+        original = read(source / "manifest.json")
+        if original.get("method") != METHOD or original["dataset"] != "Corpus200" or original["question_count"] != 1000:
+            raise ValueError("Ожидается исходный Codex checkpoint Corpus200 на 1000 вопросов")
+        args.corpus, args.input_root, args.input_sha256 = "Corpus200", None, None
+        docs, corpus_sha, manifest_sha = ragas_corpus.load(args)
+        if (corpus_sha != original["corpus_sha256"] or manifest_sha != original["corpus_manifest_sha256"]
+                or file_sha(source / "ragas_graph.json") != original["graph_sha256"]):
+            raise ValueError("Исходный снимок или граф изменились")
+        ignored = {"STATE.md", "progress.json", "coverage.json", "questions.jsonl", "questions.csv",
+                   "question_provenance.jsonl", "api_stats.json", "REPORT.md"}
+        with tempfile.TemporaryDirectory(dir=output.parent, prefix=".ragas-retarget-") as directory:
+            work = Path(directory) / "run"
+            shutil.copytree(source, work, ignore=lambda _, names: {
+                name for name in names if name.startswith("state.sqlite3") or name in ignored})
+            uri = (source / "state.sqlite3").as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as src, closing(sqlite3.connect(work / "state.sqlite3")) as dest:
+                if src.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Исходный SQLite checkpoint повреждён")
+                src.backup(dest)
+            if file_sha(work / "ragas_graph.json") != original["graph_sha256"]:
+                raise ValueError("Копия графа отличается от снимка")
+            with closing(Store(work / "state.sqlite3", legacy=False)) as store:
+                rows = store.rows("question")
+                pipeline.validate_rows(rows, original["targets"], docs, partial=True)
+                provenance = {row["question_id"]: row for row in store.rows("question_provenance")}
+                overflow = quota_selection(rows, provenance, quota)
+                with store.transaction() as db:
+                    for item in overflow:
+                        key = item["question"]["question_id"]
+                        Store.write(db, "codex_overflow", key, item)
+                        db.execute("DELETE FROM records WHERE kind IN ('question','question_provenance') AND id=?",
+                                   (key,))
+                pipeline.validate_rows(store.rows("question"), quota, docs, partial=True)
+            manifest = dict(original, question_count=300, targets=quota,
+                            run_id="codex-v2-" + digest([original["run_id"], quota]),
+                            quota_migration=dict(previous_run_id=original["run_id"],
+                                                 previous_targets=original["targets"],
+                                                 previous_manifest_sha256=file_sha(source / "manifest.json"),
+                                                 revision=pipeline.git_revision(), preserved=len(rows),
+                                                 transferred=len(rows) - len(overflow), overflow=len(overflow)))
+            manifest.pop("artifacts_sha256", None)
+            manifest.pop("status", None)
+            write(work / "manifest.json", manifest)
+            pipeline.atomic_text(work / "overflow.jsonl", "".join(json_text(row) + "\n" for row in overflow))
+            work.rename(output)
 
 
 def phase_targets(manifest, passed):
@@ -211,7 +297,7 @@ def prepare(store, batch, drafts, args, manifest, config):
     if not args.author or not args.author.strip():
         raise ValueError("Укажите фактического автора через --author")
     pipeline.verified_embedding(Path(manifest["embedding_model"]), config)
-    rows = store.rows("question")
+    rows = store.rows("question") + [item["question"] for item in store.rows("codex_overflow")]
     embeddings = LocalE5(Path(manifest["embedding_model"]), store, None, threading.Event())
     embeddings.batch_size = 8
     index = pipeline.DuplicateIndex(rows, embeddings, config, None)
@@ -254,7 +340,11 @@ def accept(store, batch, reviews, manifest, docs):
         raise ValueError("Сначала выполните prepare")
     if not {key for key, result in batch["prepared"].items() if "row" in result} <= reviews.keys():
         raise ValueError("Проверка должна содержать решение по каждому подготовленному вопросу")
-    additions, decisions = [], {}
+    additions, decisions, overflow = [], {}, []
+    current = store.rows("question")
+    quota = phase_targets(manifest, store.get("codex", "pilot"))
+    counts = Counter((row["question_type"], row["variant"]) for row in current)
+    parents = {row["question_id"] for row in current if row["variant"] == "original"}
     for scenario in batch["scenarios"]:
         key = scenario["id"]
         result = batch["prepared"][key]
@@ -272,18 +362,27 @@ def accept(store, batch, reviews, manifest, docs):
                                        if field in scenario}, generator=batch["author"], batch_id=batch["id"],
                              draft_sha256=batch["draft_sha256"], review=review, e5_neighbors=result["neighbors"],
                              graph_sha256=manifest["graph_sha256"])
-                additions.append((row, trace))
+                cell = row["question_type"], row["variant"]
+                parent = row["original_question_id"]
+                if manifest.get("quota_migration") and (counts[cell] >= quota[cell[0]][cell[1]]
+                                                        or (parent and parent not in parents)):
+                    overflow.append(dict(question=row, provenance=trace, reason="pending_at_retarget"))
+                    reason = "accepted_outside_quota"
+                else:
+                    counts[cell] += 1
+                    additions.append((row, trace))
         decisions[key] = dict(category=scenario["category"], variant=scenario["variant"],
                               reason=reason or "accepted")
-    rows = store.rows("question") + [row for row, _ in additions]
-    pipeline.validate_rows(rows, phase_targets(manifest, store.get("codex", "pilot")),
-                           docs, partial=True, chunks=manifest["dataset"] == ragas_corpus.DATASETS[-1])
+    rows = current + [row for row, _ in additions]
+    pipeline.validate_rows(rows, quota, docs, partial=True, chunks=manifest["dataset"] == ragas_corpus.DATASETS[-1])
     with store.transaction() as db:
         for row, trace in additions:
             Store.write(db, "question", row["question_id"], row)
             Store.write(db, "question_provenance", row["question_id"], trace)
         for key, item in decisions.items():
             Store.write(db, "candidate", key, item)
+        for item in overflow:
+            Store.write(db, "codex_overflow", item["question"]["question_id"], item)
         Store.write(db, "codex_batch", batch["id"], dict(batch, reviews=reviews, done=True))
 
 
@@ -321,16 +420,30 @@ def materials(output, batch):
         write(output / f"{key}-prepared.json", batch["prepared"])
 
 
-def status(output, store, manifest):
+def status(output, store, manifest, docs):
     batches = store.rows("codex_batch")
-    counts = Counter((row["question_type"], row["variant"]) for row in store.rows("question"))
+    rows = store.rows("question")
+    counts = Counter((row["question_type"], row["variant"]) for row in rows)
     decisions = Counter(row["reason"] for row in store.rows("candidate") if row["reason"])
     pending = next((batch for batch in batches if not batch.get("done")), None)
     accepted = sum(counts.values())
+    target = manifest["question_count"]
     inherited = sum(sum(cell.values()) for cell in manifest["baseline"].values())
     pilot = store.get("codex", "pilot")
     pilot_state = "PASS" if pilot else "ожидает проверки" if accepted - inherited == 50 else "в работе"
-    lines = [f"# {manifest['dataset']} · {METHOD}", "", f"Принято **{accepted}/1000**. "
+    coverage = {doc["document_id"]: Counter() for doc in docs}
+    for row in rows:
+        for doc_id in row["document_ids"]:
+            coverage[doc_id][row["variant"]] += 1
+            coverage[doc_id][row["question_type"]] += 1
+    covered = sum(counts["original"] > 0 for counts in coverage.values())
+    write(output / "coverage.json", dict(documents=len(docs), covered_by_originals=covered,
+                                         uncovered=[key for key, counts in coverage.items() if not counts["original"]],
+                                         by_document=coverage))
+    overflow = store.rows("codex_overflow")
+    if overflow or manifest.get("quota_migration"):
+        pipeline.atomic_text(output / "overflow.jsonl", "".join(json_text(row) + "\n" for row in overflow))
+    lines = [f"# {manifest['dataset']} · {METHOD}", "", f"Принято **{accepted}/{target}**. "
              f"Унаследовано {inherited}, новых {accepted - inherited}. Пилот — {pilot_state}.",
              "", "| Категория | Оригиналы | Перефразирования |", "| --- | ---: | ---: |"]
     for category, cell in manifest["targets"].items():
@@ -340,7 +453,9 @@ def status(output, store, manifest):
     lines += ["", f"Обработаны пакеты {', '.join(completed) or '—'}. "
               f"Сценариев {sum(len(batch['scenarios']) for batch in batches if batch.get('done'))}.",
               f"Текущий пакет — {pending['id'] if pending else '—'}.",
-              f"Осталось принять {1000 - accepted}.",
+              f"Осталось принять {target - accepted}.",
+              f"Принято сверх квот и сохранено отдельно — {len(overflow)}.",
+              f"Покрытие оригиналами — {covered}/{len(docs)} документов. Детали в `coverage.json`.",
               f"Checkpoint — `{output / 'state.sqlite3'}`.", "",
               "Для продолжения выполнить `next` с тем же `--output` и следовать docs/RAGAS_CODEX.md.", ""]
     pipeline.atomic_text(output / "STATE.md", "\n".join(lines))
@@ -392,14 +507,17 @@ def run(args, store, manifest, config, docs):
         pipeline.atomic_text(report_path, f"# {manifest['dataset']} · {METHOD}\n" + report)
         exported = read(args.output / "manifest.json")
         exported["artifacts_sha256"]["REPORT.md"] = file_sha(report_path)
+        exported["artifacts_sha256"]["coverage.json"] = file_sha(args.output / "coverage.json")
+        if (args.output / "overflow.jsonl").is_file():
+            exported["artifacts_sha256"]["overflow.jsonl"] = file_sha(args.output / "overflow.jsonl")
         write(args.output / "manifest.json", exported)
-    status(args.output, store, manifest)
+    status(args.output, store, manifest, docs)
 
 
 def main(argv=None):
     os.environ["RAGAS_DO_NOT_TRACK"] = "true"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "next", "prepare", "accept", "status", "pilot-pass", "export"))
+    parser.add_argument("action", choices=("init", "retarget", "next", "prepare", "accept", "status", "pilot-pass", "export"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--input-root", type=Path)
@@ -411,13 +529,15 @@ def main(argv=None):
     parser.add_argument("--author")
     args = parser.parse_args(argv)
     args.output = args.output.resolve()
-    if args.action == "init" and not args.source:
-        parser.error("init требует --source")
-    if args.action in {"init", "prepare"}:
+    if args.action in {"init", "retarget"} and not args.source:
+        parser.error(f"{args.action} требует --source")
+    if args.action in {"init", "retarget", "prepare"}:
         print("ВНИМАНИЕ: ЛОКАЛЬНАЯ ПРОВЕРКА ГРАФА ИЛИ E5 МОЖЕТ ЗАНЯТЬ ВРЕМЯ.", flush=True)
     with FileLock(str(args.output) + ".lock", timeout=0):
         if args.action == "init":
             initialize(args)
+        elif args.action == "retarget":
+            migrate_targets(args)
         manifest = read(args.output / "manifest.json")
         args.corpus = manifest["dataset"]
         args.input_root = Path(manifest["input_root"]) if manifest["input_root"] else None

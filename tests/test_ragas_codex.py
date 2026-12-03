@@ -84,3 +84,30 @@ def test_next_batch_combines_cells_without_exceeding_remaining_quota(tmp_path, m
         batch = codex.next_batch(args, store, None, dict(baseline=baseline), counts, False)
         assert [row["category"] for row in batch["scenarios"]] == [
             pipeline.CATEGORIES[0]] * 4 + [pipeline.CATEGORIES[1]] * 4 + [pipeline.CATEGORIES[2]] * 2
+
+
+def test_retarget_keeps_oldest_original_and_archives_its_excluded_peers():
+    category = pipeline.CATEGORIES[1]
+    original = codex.candidate(scenario(), draft())
+    later = dict(original, question_id="q-later")
+    preserved = pipeline.rewrite_row(original, "How did treatment and control outcomes differ?")
+    excluded = pipeline.rewrite_row(later, "How did the control compare with treatment?")
+    provenance = {later["question_id"]: dict(batch_id="0002"),
+                  original["question_id"]: dict(batch_id="0001")}
+    overflow = codex.quota_selection([later, excluded, original, preserved], provenance,
+                                     {category: dict(original=1, paraphrase=1)})
+    reasons = {item["question"]["question_id"]: item["reason"] for item in overflow}
+    assert reasons == {later["question_id"]: "quota", excluded["question_id"]: "parent_outside_quota"}
+    assert overflow[0]["provenance"] == provenance[later["question_id"]]
+
+
+def test_target_sizes():
+    assert codex.protocol_targets("Corpus200") == {
+        "single_hop_specific": {"original": 53, "paraphrase": 22},
+        "multi_hop_specific": {"original": 84, "paraphrase": 36},
+        "multi_hop_abstract": {"original": 73, "paraphrase": 32},
+    }
+    for dataset in codex.ragas_corpus.DATASETS[1:]:
+        targets = codex.protocol_targets(dataset)
+        assert [sum(cell.values()) for cell in targets.values()] == [125, 200, 175]
+        assert sum(cell["original"] for cell in targets.values()) == 350
