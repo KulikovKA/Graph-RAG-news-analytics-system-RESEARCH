@@ -11,7 +11,7 @@ import time
 import tomllib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -163,13 +163,14 @@ def metrics(store, ledger, before, category, facts, keys, duration):
                 decisions=dict(decisions), quality=quality(questions, facts, keys), wall_seconds=duration)
 
 
-def compare_arm(version_name, config, routing, args, folder, stop, encoding, cases, key):
+def compare_arm(version_name, config, routing, args, folder, stop, encoding, cases, key, *, parent=None):
     from cgraph.corpus200_ragas_graph import LocalE5, RagasLLM, SYNTHESIZERS
 
     folder.mkdir()
     budget = config.groq.model_copy(update={"max_requests": args.request_budget, "max_tokens": args.token_budget})
     path = args.quota_db if args.live else folder / "mock_quota.sqlite3"
-    client = (pipeline.http_client(key, config, args.workers) if args.live else
+    client = (nullcontext(parent.client) if parent else
+              pipeline.http_client(key, config, args.workers) if args.live else
               httpx.Client(transport=httpx.MockTransport(FixtureTransport(encoding))))
     role_model = args.model
     route = routing.model_copy(update={"routes": {role: [role_model] for role in routing.routes}})
@@ -182,6 +183,10 @@ def compare_arm(version_name, config, routing, args, folder, stop, encoding, cas
           closing(Ledger(path, args.quota_scope, uuid4().hex, budget)) as ledger,
           ThreadPoolExecutor(max_workers=args.workers) as pool, ThreadPoolExecutor(max_workers=1) as cpu):
         gateway = Router(client, ledger, store, route, encoding, config.seed, stop)
+        if parent:
+            gateway.openrouter = parent.openrouter
+            gateway.wait_budget = parent.wait_budget
+            ledger.openrouter_rpd = parent.ledger.openrouter_rpd
         embeddings = LocalE5(args.embedding_model, store, cpu, stop)
         llm = RagasLLM(gateway, pool)
         optimized = version_name == "v3"
@@ -236,7 +241,49 @@ def compare_arm(version_name, config, routing, args, folder, stop, encoding, cas
         result["local_e5"] = dict(batches=embeddings.batches, load_seconds=embeddings.load_seconds,
                                   encoding_seconds=embeddings.encoding_seconds, vectors=store.count("embedding"))
     result["wall_seconds"] = time.perf_counter() - started
+    counts = result["categories"]
+    if result["status"] == "PASS" and (len(counts) != len(pipeline.CATEGORIES)
+                                       or any(not row["accepted"] for row in counts.values())):
+        result.update(status="FAIL", reason="Нулевая доля принятых в одной или нескольких категориях")
     return result
+
+
+def paired_resume_check(gateway, args, config, output):
+    from argparse import Namespace
+
+    alias = gateway.config.routes["generation"][0]
+    model = gateway.config.models[alias]
+    key = digest(["live-paired-v3.1", model.model_dump()])[:12]
+    folder = output / f"free_preflight_{key}"
+    report_path = folder / "comparison.json"
+    if report_path.is_file():
+        return json.loads(report_path.read_text(encoding="utf-8")).get("status") == "PASS"
+    if folder.exists():
+        # При прерывании не повторяем уже сделанные контрольные вызовы.
+        return False
+    folder.mkdir()
+    opts = Namespace(**vars(args))
+    opts.live, opts.request_budget, opts.token_budget, opts.model = True, 18, 22000, alias
+    cases = [(category, view, scenarios[:2], facts) for category, view, scenarios, facts in fixture()]
+    result = {"status": "RUNNING", "model": model.model, "scenarios_per_category": 2, "arms": {}}
+    for arm in ("v2", "v3"):
+        if gateway.stop.is_set():
+            return False
+        result["arms"][arm] = compare_arm(arm, config, gateway.config, opts, folder / arm, gateway.stop,
+                                          gateway.encoding, cases, None, parent=gateway)
+        pipeline.atomic_text(report_path, json_text(result) + "\n")
+    v2, v3 = (result["arms"][name] for name in ("v2", "v3"))
+    passed = v3["status"] == "PASS" and all(
+        name in v2["categories"]
+        and row["accepted"] >= v2["categories"][name]["accepted"]
+        and row["quality"]["correct"] >= v2["categories"][name]["quality"]["correct"]
+        and row["quality"]["cited"] >= v2["categories"][name]["quality"]["cited"]
+        for name, row in v3["categories"].items()
+    )
+    result["status"] = "PASS" if passed else "FAIL"
+    pipeline.atomic_text(report_path, json_text(result) + "\n")
+    tqdm.write(f"Парный live-контроль {result['status']}; одиночный fallback {'выключен' if passed else 'включён'}")
+    return passed
 
 
 def prompt_audit(cases, encoding):

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections import Counter, defaultdict
 from itertools import islice
 
@@ -11,7 +12,7 @@ from tqdm import tqdm
 
 from cgraph import corpus200_ragas as pipeline
 from cgraph.corpus200_ragas_api import InvalidResult, ProviderError, RunStopped, digest
-from cgraph.ragas_router import RequestTooLarge
+from cgraph.ragas_router import RequestTooLarge, capture_requests, response_provenance
 
 
 class BatchSettings(BaseModel):
@@ -39,7 +40,8 @@ GENERATE_RULE = (
 VALIDATE_RULE = (
     "Check every item independently using only the documents. Return "
     "{items:[{id,english,grounded,needed_document_ids,quotes,equivalent}]}. "
-    "english: fluent, intelligible English, without keyword lists. grounded: the self-contained question has that "
+    "Set english to the JSON boolean true only if both question and answer are fluent, intelligible English "
+    "without keyword lists, otherwise false. Never put answer text in english. grounded: the self-contained question has that "
     "answer and every material claim, link and comparison is supported. Reject guessing, ambiguous references and "
     "unsupported causation. Remove each document in turn. List its id only if the question can no longer be "
     "completely answered. Supply one exact, contiguous verbatim quote of at least 12 characters per necessary "
@@ -71,37 +73,106 @@ def verdict_shape(item):
     )
 
 
+def schema_for(role):
+    def obj(**properties):
+        return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
+
+    text = {"type": "string"}
+    flag = {"type": "boolean"}
+    if role == "generation":
+        item = obj(id=text, query=text, answer=text)
+    elif role == "validation":
+        item = obj(id=text, english=flag, grounded=flag, equivalent=flag,
+                   needed_document_ids={"type": "array", "items": text},
+                   quotes={"type": "array", "items": obj(document_id=text, quote=text)})
+    else:
+        item = obj(id=text, question=text)
+    return dict(name=f"ragas_{role}_v3_1", strict=True, schema=obj(items={"type": "array", "items": item}))
+
+
+def response_items(body):
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return []
+    choice = choices[0]
+    message = choice.get("message") or {}
+    value = message.get("content")
+    if not isinstance(value, str) or choice.get("finish_reason") not in ("stop", "length"):
+        return []
+    value = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", value.strip(), flags=re.I)
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        # При обрыве читаем только полностью разобранные объекты исходного массива.
+        match = re.match(r'^\s*\{\s*"items"\s*:\s*\[', value)
+        if not match or choice.get("finish_reason") != "length":
+            return []
+        parsed, position = [], match.end()
+        decoder = json.JSONDecoder()
+        while position < len(value):
+            while position < len(value) and value[position].isspace():
+                position += 1
+            try:
+                item, end = decoder.raw_decode(value, position)
+            except ValueError:
+                break
+            parsed.append(item)
+            position = end
+            if value[position:position + 1] != ",":
+                break
+            position += 1
+            while position < len(value) and value[position].isspace():
+                position += 1
+    rows = parsed.get("items") if isinstance(parsed, dict) else parsed
+    if not isinstance(rows, list):
+        return []
+    return [dict(row, id=str(row["id"])) for row in rows
+            if isinstance(row, dict) and type(row.get("id")) in (str, int)]
+
+
 class BatchCalls:
     def __init__(self, gateway, store, settings, stop):
         self.gateway, self.store, self.settings, self.stop = gateway, store, settings, stop
 
-    def items(self, role, rule, shared, tasks, valid):
+    def items(self, role, rule, shared, tasks, valid, *, single=None):
         phase = "v3_" + role
-        pending = [task for task in tasks if self.store.get(phase, task[0]) is None]
-        for start in range(0, len(pending), self.settings.size):
-            self.request(role, phase, rule, shared, pending[start:start + self.settings.size], valid)
+        pending = [task for task in tasks if not (self.store.get(phase, task[0]) or {}).get("item")]
+        size = 1 if self.gateway.force_single else self.settings.size
+        for start in range(0, len(pending), size):
+            self.request(role, phase, rule, shared, pending[start:start + size], valid, single=single)
         return {key: self.store.get(phase, key) for key, _ in tasks}
 
-    def request(self, role, phase, rule, shared, tasks, valid, *, retry=False):
+    def request(self, role, phase, rule, shared, tasks, valid, *, single=None, retry=False):
         if self.stop.is_set():
             raise RunStopped("Остановка запрошена")
+        if len(tasks) == 1 and single is not None:
+            key, _ = tasks[0]
+            with capture_requests() as trace:
+                try:
+                    item = single(key)
+                except InvalidResult:
+                    item = None
+            result = {"item": item, "requests": trace} if isinstance(item, dict) and valid(item) else {
+                "error": "invalid_single_response", "requests": trace}
+            self.store.put(phase, key, result)
+            return
         # ID слота отделён от длинного постоянного ID в checkpoint.
         ids = [str(index) for index in range(len(tasks))]
         payload = shared | {"items": [dict(row, id=slot) for slot, (_, row) in zip(ids, tasks, strict=True)]}
         prompt = rule + (" Return a complete JSON object for every requested id." if retry else "")
         limit = self.settings.completion_base + len(tasks) * getattr(self.settings, role + "_tokens_per_item")
         try:
+            schema = schema_for(role)
             response = self.gateway.complete(prompt + "\n" + compact_json(payload), system=pipeline.SOURCE_RULE,
-                                             role=role, max_completion_tokens=limit)
-            body = self.gateway.parse_object(response)
+                                             role=role, max_completion_tokens=limit, schema=schema)
+            rows = response_items(response)
+            provenance = response_provenance(response, schema["name"])
         except RequestTooLarge:
             if len(tasks) == 1:
                 raise
-            body = {}
+            rows, provenance = [], {}
         except InvalidResult:
-            body = {}
-        rows = body.get("items")
-        rows = rows if isinstance(rows, list) else []
+            rows, provenance = [], {}
         index_counts = Counter(row["id"] for row in rows
                                if isinstance(row, dict) and isinstance(row.get("id"), str))
         accepted = {row["id"]: row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)
@@ -110,15 +181,15 @@ class BatchCalls:
         with self.store.transaction() as db:
             for slot, task in zip(ids, tasks, strict=True):
                 if slot in accepted:
-                    self.store.write(db, phase, task[0], {"item": accepted[slot]})
+                    self.store.write(db, phase, task[0], {"item": accepted[slot], "requests": [provenance]})
                 else:
                     missing.append(task)
         if not missing:
             return
         if len(tasks) > 1:
-            size = max(1, len(tasks) // 2)
+            size = 1 if not accepted and single is not None and provenance else max(1, len(tasks) // 2)
             for start in range(0, len(missing), size):
-                self.request(role, phase, rule, shared, missing[start:start + size], valid)
+                self.request(role, phase, rule, shared, missing[start:start + size], valid, single=single)
         elif not retry:
             self.request(role, phase, rule, shared, missing, valid, retry=True)
         else:
@@ -152,9 +223,24 @@ def synthesize(synthesizer, job, category, scenarios, calls):
         tasks = {key: dict(persona=scenario.persona.name, style=scenario.style.value, length=scenario.length.value,
                            focus=scenario.combinations if synthesizer.multi else scenario.term)
                  for key, scenario in group.values()}
+        by_key = dict(group.values())
+
+        def stock(key):
+            from cgraph.corpus200_ragas_graph import RagasLLM
+
+            old = synthesizer.llm
+            if old is None:
+                raise InvalidResult("Модель штатного синтеза отсутствует")
+            synthesizer.llm = RagasLLM(old.gateway, old.executor)
+            try:
+                sample = asyncio.run(synthesizer.generate_sample(by_key[key]))
+                return {"query": sample.user_input, "answer": sample.reference}
+            finally:
+                synthesizer.llm = old
+
         results = calls.items("generation", GENERATE[category] + " " + GENERATE_RULE,
                               {"sources": contexts, "personas": personas}, list(tasks.items()),
-                              lambda row: text_fields(row, ("query", "answer")))
+                              lambda row: text_fields(row, ("query", "answer")), single=stock)
         for index, (key, scenario) in group.items():
             item = results[key].get("item")
             sample = SingleTurnSample(user_input=item["query"] if item else None,
@@ -204,12 +290,15 @@ class BatchQuestions(pipeline.Questions):
         keys = [f"{job}:{index}" for index in range(len(scenarios))]
         samples = synthesize(synthesizer, job, category, scenarios, self.calls)
         candidates = []
-        for key, sample in zip(keys, samples, strict=True):
+        for key, sample, scenario in zip(keys, samples, scenarios, strict=True):
             if self.store.get("candidate", key) is not None:
                 continue
             try:
                 row = pipeline.question_row("q-" + digest(key)[:32], category, sample, view)
                 candidates.append((key, row, None))
+                provenance = self.store.get("v3_generation", task_key(job, scenario)) or {}
+                if provenance.get("requests"):
+                    self.store.put("candidate_trace", key, {"generation": provenance["requests"]})
             except InvalidResult as exc:
                 self.reject(key, category, "original", exc)
         self.adjudicate(candidates, category, "original", progress)
@@ -266,18 +355,27 @@ class BatchQuestions(pipeline.Questions):
             return
         contexts = sorted(rows[0][1]["contexts"], key=lambda ctx: ctx["document_id"])
         documents = [{"document_id": ctx["document_id"], "text": ctx["text"]} for ctx in contexts]
-        tasks, old = [], {}
+        tasks, old, historical = [], {}, {}
         for key, row, original, _ in rows:
             cached = self.gateway.cached(pipeline.validation_prompt(row, original), system=pipeline.SOURCE_RULE,
                                          role="validation")
             if cached is not None:
                 try:
                     old[key] = self.gateway.parse_object(cached)
+                    historical[key] = response_provenance(cached)
                 except InvalidResult:
                     pass
             if key not in old:
                 tasks.append((key, pipeline.validation_item(row, original)))
-        verdicts = self.calls.items("validation", VALIDATE_RULE, {"documents": documents}, tasks, verdict_shape)
+        by_key = {key: (row, original) for key, row, original, _ in rows}
+
+        def stock(key):
+            row, original = by_key[key]
+            prompt = pipeline.validation_prompt(row, original)
+            return self.gateway.object(prompt, system=pipeline.SOURCE_RULE, role="validation")
+
+        verdicts = self.calls.items("validation", VALIDATE_RULE, {"documents": documents}, tasks, verdict_shape,
+                                   single=stock)
         for key, row, original, indexed in rows:
             if self.stop.is_set():
                 raise RunStopped("Остановка запрошена")
@@ -288,7 +386,11 @@ class BatchQuestions(pipeline.Questions):
                 row["evidence"] = pipeline.verify_verdict(verdict, row, original)
             except InvalidResult as exc:
                 self.reject(key, category, variant, exc)
+                self.refresh(progress)
                 continue
+            trace = self.store.get("candidate_trace", key) or {}
+            trace["validation"] = [historical[key]] if key in historical else verdicts[key].get("requests", [])
+            self.store.put("candidate_trace", key, trace)
             self.commit(key, row, category, variant, indexed)
             self.refresh(progress)
             progress.update()
@@ -337,8 +439,11 @@ class BatchQuestions(pipeline.Questions):
                         pass
                 if key not in old:
                     tasks.append((key, {"question": original["question"], "answer": original["reference_answer"]}))
+            by_key = dict(todo)
             rewritten = self.calls.items("paraphrase", REWRITE_RULE, {"strategy": attempt}, tasks,
-                                         lambda row: text_fields(row, ("question",)))
+                                         lambda row: text_fields(row, ("question",)),
+                                         single=lambda key: self.gateway.object(pipeline.rewrite_prompt(by_key[key], attempt),
+                                                                  system=pipeline.SOURCE_RULE, role="paraphrase"))
             pending = []
             for key, original in todo:
                 try:
@@ -346,6 +451,8 @@ class BatchQuestions(pipeline.Questions):
                         raise InvalidResult(rewritten[key]["error"])
                     question = old[key] if key in old else rewritten[key]["item"]["question"]
                     pending.append((key, pipeline.rewrite_row(original, question), original))
+                    if key not in old:
+                        self.store.put("candidate_trace", key, {"paraphrase": rewritten[key].get("requests", [])})
                 except InvalidResult as exc:
                     self.reject(key, category, "paraphrase", exc)
             self.adjudicate(pending, category, "paraphrase", progress)

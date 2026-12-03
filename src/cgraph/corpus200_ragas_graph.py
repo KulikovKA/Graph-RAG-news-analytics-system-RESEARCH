@@ -248,14 +248,13 @@ async def build_graph(documents, llm, embeddings, store, settings, workers, stop
         for start, end in (source_ranges(doc["text"]) if dataset == "Corpus500-FullText-Paired"
                            else [(0, len(doc["text"]))])
     ])
-    for transform in (SummaryExtractor(llm=llm), ThemesExtractor(llm=llm)):
-        await extract_property(graph.nodes, transform, store, workers, stop, refresh)
     if local_ner is None:
-        for transform in (NERExtractor(llm=llm), EmbeddingExtractor(embedding_model=embeddings,
+        for transform in (SummaryExtractor(llm=llm), ThemesExtractor(llm=llm),
+                          NERExtractor(llm=llm), EmbeddingExtractor(embedding_model=embeddings,
                           property_name="summary_embedding", embed_property_name="summary")):
             await extract_property(graph.nodes, transform, store, workers, stop, refresh)
     else:
-        from cgraph.ragas_local import graph_property
+        from cgraph.ragas_local import graph_property, local_description
 
         async def detect(texts):
             return await asyncio.get_running_loop().run_in_executor(embeddings.executor, local_ner.extract, texts)
@@ -266,6 +265,17 @@ async def build_graph(documents, llm, embeddings, store, settings, workers, stop
         await graph_property(graph.nodes, "entities", "page_content", store, detect,
                              local_ner.batch_size, stop, refresh)
         local_ner.model = None
+        for node in tqdm(graph.nodes, desc="Локальные summary и themes", unit="node"):
+            if stop.is_set():
+                raise RunStopped("Остановка запрошена")
+            key = str(node.id)
+            saved = [store.get(f"graph_{name}", key) for name in ("summary", "themes")]
+            extracted = local_description(node) if any(value is None for value in saved) else (None, None)
+            with store.transaction() as db:
+                for name, old, new in zip(("summary", "themes"), saved, extracted, strict=True):
+                    if old is None:
+                        store.write(db, f"graph_{name}", key, {"value": new})
+                    node.properties[name] = new if old is None else old["value"]
         await graph_property(graph.nodes, "summary_embedding", "summary", store, encode,
                              embeddings.batch_size, stop, refresh)
 

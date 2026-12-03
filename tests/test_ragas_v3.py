@@ -127,6 +127,12 @@ def test_duplicates_run_before_batch_verification_and_rejected_peer_does_not_poi
     def transport(request):
         prompt = json.loads(request.content)["messages"][-1]["content"]
         assert prompt.count(context) == 1
+        if prompt.startswith("Check a candidate"):
+            item = json.loads(prompt.split("Category and data follow:\n")[-1])
+            requests.append([item["answer"]])
+            return llm_response(dict(english=True, grounded=item["answer"] != "Wrong", equivalent=True,
+                                     needed_document_ids=[source_id],
+                                     quotes=[dict(document_id=source_id, quote=first_quote + ".")]))
         data = json.loads(prompt.split("\n", 1)[1])
         requests.append([item["answer"] for item in data["items"]])
         return llm_response({"items": [dict(id=item["id"], english=True, grounded=item["answer"] != "Wrong",

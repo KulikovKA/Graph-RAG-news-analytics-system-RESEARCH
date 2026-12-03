@@ -24,6 +24,23 @@ def ner_identity():
                 labels=SHORT, settings=NER_PARAMS)
 
 
+def local_description(node):
+    text = node.properties["page_content"]
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text) if part.strip()]
+    # Сохраняем вводную фразу и предложения с явно сформулированными результатами.
+    result = re.compile(r"\b(result\w*|show\w*|increas\w*|decreas\w*|conclud\w*|observ\w*)\b", re.I)
+    chosen = {0} if sentences else set()
+    chosen.update(index for index, sentence in enumerate(sentences) if result.search(sentence))
+    selected = sorted(sorted(chosen)[:3] if len(chosen) >= 3 else chosen | set(range(min(2, len(sentences)))))
+    summary = " ".join(sentences[index] for index in selected)
+    entities = node.properties["entities"]
+    themes = sorted(entities, key=lambda term: (
+        term.casefold() not in summary.casefold(),
+        -text.casefold().count(term.casefold()), entities.index(term),
+    ))[:8]
+    return summary, themes
+
+
 class LocalNER:
     def __init__(self, path, batch_size, stop):
         self.path, self.batch_size, self.stop = path, batch_size, stop

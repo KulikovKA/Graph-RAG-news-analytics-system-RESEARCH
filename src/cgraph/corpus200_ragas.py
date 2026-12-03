@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -344,6 +345,9 @@ class Questions:
         with self.store.transaction() as db:
             Store.write(db, "question", row["question_id"], row)
             Store.write(db, "candidate", key, {"category": category, "variant": variant, "reason": "accepted"})
+            trace = self.store.get("candidate_trace", key)
+            if trace:
+                Store.write(db, "question_provenance", row["question_id"], {"question_id": row["question_id"], **trace})
         self.duplicates.add(row, indexed)
         self.counts[(category, variant)] += 1
 
@@ -527,6 +531,9 @@ def report(output, store, limiter, manifest, status, *, export=False):
         stats["mlflow"] = log_mlflow(uri, manifest, status, counts, stats)
     if export:
         atomic_text(output / "questions.jsonl", "".join(json_text(row) + "\n" for row in data))
+        provenance = store.rows("question_provenance")
+        if provenance:
+            atomic_text(output / "question_provenance.jsonl", "".join(json_text(row) + "\n" for row in provenance))
         buffer = io.StringIO(newline="")
         writer = csv.DictWriter(buffer, fieldnames=list(data[0]))
         writer.writeheader()
@@ -546,7 +553,7 @@ def report(output, store, limiter, manifest, status, *, export=False):
                  f"выходных токенов. Кэш — {stats['cache_hits']} попаданий.", ""])
     atomic_text(output / "api_stats.json", json_text(stats) + "\n")
     atomic_text(output / "REPORT.md", "\n".join(rows))
-    filenames = ["configuration.json", "ragas_graph.json", "questions.jsonl", "questions.csv",
+    filenames = ["configuration.json", "ragas_graph.json", "questions.jsonl", "questions.csv", "question_provenance.jsonl",
                  "api_stats.json", "REPORT.md"]
     files = {name: file_sha(output / name) for name in filenames if (output / name).is_file()}
     atomic_text(output / "manifest.json", json_text(dict(manifest, status=status, artifacts_sha256=files)) + "\n")
@@ -565,7 +572,7 @@ def build_manifest(count, docs, corpus_sha, config, *, dataset="Corpus200", corp
     if routing:
         names += ("ragas_router.py", "ragas_testset.py", "ragas_corpus.py")
     if batch:
-        names += ("ragas_batch.py", "ragas_local.py")
+        names += ("ragas_batch.py", "ragas_local.py", "ragas_openrouter.py")
         dependencies += ("gliner2",)
     manifest = {"schema_version": 3 if batch else 2 if routing else 1, "dataset": dataset, "corpus_sha256": corpus_sha,
             "corpus_manifest_sha256": corpus_manifest_sha or file_sha(CORPUS_MANIFEST), "question_count": count,
@@ -624,6 +631,10 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
     from cgraph.corpus200_ragas_graph import LocalE5, RagasLLM, build_graph, graph_load
 
     next_refresh = 0.0
+    before = time.monotonic()
+    initial_questions = store.count("question")
+    initial_attempts = store.count("candidate")
+    initial_stats = limiter.stats()
 
     def refresh(progress):
         nonlocal next_refresh
@@ -632,29 +643,64 @@ def run_stages(stages, store, config, output, docs, manifest, args, limiter, sto
             return
         next_refresh = now + 2
         stats = limiter.stats()
-        errors = sum(n for status, n in stats["status"].items() if status not in ("ok", "pending"))
-        quota = (f"fallback={stats['fallback_attempts']}" if "models" in stats else f"left={stats['remaining']}")
-        progress.set_postfix_str(f"tok={stats['prompt_tokens'] + stats['completion_tokens']} errors={errors} {quota}",
-                                 refresh=False)
+        accepted = store.count("question")
+        new = accepted - initial_questions
+        attempted = store.count("candidate") - initial_attempts
+        requests = sum(stats["status"].values()) - sum(initial_stats["status"].values())
+        tokens = sum(stats[k] - initial_stats[k] for k in ("prompt_tokens", "completion_tokens"))
+        route = stats.get("last_route") or "local"
+        remaining = stats["remaining"]
+        if isinstance(remaining.get(route.removeprefix("groq/")), dict):
+            remaining = remaining[route.removeprefix("groq/")]
+        elif route.startswith("openrouter/"):
+            remaining = stats.get("openrouter_account_remaining", {})
+        eta = (now - before) * (manifest["question_count"] - accepted) / new if new else None
+        progress.set_postfix_str(f"{accepted}/{manifest['question_count']} {route} "
+                                 f"accept={new / max(1, attempted):.0%} req={requests} "
+                                 f"tok/q={tokens / max(1, new):.0f} left={remaining} " +
+                                 (f"ETA={eta / 3600:.1f}h" if eta is not None else "ETA=—"), refresh=False)
 
-    needs_inference = any(stage in ("graph", "originals", "paraphrases") and store.get("stage", stage) is None
+    inference_stages = ("originals", "paraphrases") if manifest["schema_version"] == 3 else ("graph", "originals", "paraphrases")
+    needs_inference = any(stage in inference_stages and store.get("stage", stage) is None
                           for stage in stages)
     key, encoding = "", None
+    multi_provider = getattr(args, "free_providers", False)
+    or_key = ""
     if needs_inference:
-        if not args.confirm_free_tier:
+        if not args.confirm_free_tier and not multi_provider:
             raise ProviderError("Перед запросами к Groq подтвердите Free Plan через --confirm-free-tier")
-        key = secret()
-        if not key:
-            raise ProviderError("В окружении или .env отсутствует GROQ_API_KEY")
+        key = secret() if args.confirm_free_tier else ""
+        if multi_provider:
+            from cgraph.ragas_openrouter import openrouter_key
+
+            or_key = openrouter_key()
+        if not (key or or_key):
+            raise ProviderError("Нет ключа бесплатного провайдера")
         verified_embedding(args.embedding_model, config)
         encoding = tokenizer()
-    with (http_client(key, config, args.workers) as client,
+    elif "graph" in stages and store.get("stage", "graph") is None:
+        verified_embedding(args.embedding_model, config)
+    with (ExitStack() as stack, http_client(key, config, args.workers) as client,
           ThreadPoolExecutor(max_workers=args.workers, thread_name_prefix="groq") as pool,
           ThreadPoolExecutor(max_workers=1, thread_name_prefix="e5") as cpu):
         routed = manifest["schema_version"] >= 2
         if routed:
             gateway = limiter
             gateway.client, gateway.encoding = client, encoding
+            if multi_provider and needs_inference:
+                from cgraph.ragas_openrouter import configure
+
+                gateway.wait_budget = 65
+                remote = stack.enter_context(http_client(or_key, config, max(args.workers, 8))) if or_key else None
+                notes = configure(gateway, client, remote, groq_enabled=bool(key))
+                atomic_text(output / "free_models.json", json_text(notes) + "\n")
+                tqdm.write(f"Бесплатные модели {json_text(notes)}")
+                if not gateway.config.routes["generation"]:
+                    raise ProviderError("Не осталось бесплатных моделей с успешным probe")
+                if getattr(args, "preflight", False):
+                    from cgraph.ragas_evaluation import paired_resume_check
+
+                    gateway.force_single = not paired_resume_check(gateway, args, config, output)
         else:
             gateway = Groq(client, limiter, encoding, config.seed)
         optimized = manifest["schema_version"] == 3
@@ -776,7 +822,17 @@ def run(args, config, docs, corpus_sha, *, dataset="Corpus200", corpus_manifest_
                     report(output, store, limiter, manifest, "INTERRUPTED")
                     print("Остановлено. Прогресс сохранён. Используйте --resume.", file=sys.stderr)
                     return 130
-                report(output, store, limiter, manifest, "BLOCKED" if isinstance(error, (DailyQuota, ProviderError)) else "FAIL")
+                from cgraph.ragas_router import QuotasExhausted
+
+                exhausted = isinstance(error, QuotasExhausted)
+                status = ("QUOTA_EXHAUSTED" if exhausted else "BLOCKED"
+                          if isinstance(error, (DailyQuota, ProviderError)) else "FAIL")
+                report(output, store, limiter, manifest, status)
+                if isinstance(error, ProviderError):
+                    print(f"Прогресс — {store.count('question')}/{manifest['question_count']}. {error}", file=sys.stderr)
+                    print(resume_command(args), file=sys.stderr)
+                if exhausted:
+                    return 75
                 raise
             if stop.is_set():
                 report(output, store, limiter, manifest, "INTERRUPTED")
@@ -797,6 +853,16 @@ def positive(value):
     if parsed < 1:
         raise argparse.ArgumentTypeError("Нужно положительное число")
     return parsed
+
+
+def resume_command(args):
+    flags = list(sys.argv[1:])
+    if "--resume" not in flags:
+        flags.append("--resume")
+    arguments = " ".join("'" + value.replace("'", "''") + "'" for value in flags)
+    seed = os.environ.get("PYTHONHASHSEED")
+    prefix = f"$env:PYTHONHASHSEED = '{seed}'\n" if seed and seed.isdigit() else ""
+    return prefix + f"& '{sys.executable}' -X utf8 -m cgraph.ragas_testset {arguments}"
 
 
 def smoke_size(value):

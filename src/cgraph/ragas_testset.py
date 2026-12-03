@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -29,6 +30,7 @@ LEGACY_CODE = {
 }
 LEGACY_LOCK = "60c387eee50dd6e2241e0c61fc2ba01b9f59d7ed721e7f348e69cab6a926ee63"
 V2_CODE_DIGEST = "58c3ac9a68052f823d8b02f686d7e6790243e40eb054c96a727863dc37bdfc2c"
+V3_CODE_DIGEST = "71f3836613af0208ac6326d4c70bbaa0a57fd351527b2d6af88f1c53ba6340d3"
 
 
 def quota_history(manifest):
@@ -45,8 +47,9 @@ def quota_history(manifest):
 def migrate(args, config, routing, docs, corpus_sha, corpus_manifest_sha, batch=None):
     from cgraph.corpus200_ragas_graph import graph_load, source_node
 
-    from_version = 2 if batch else 1
-    source = (args.from_v2 if batch else args.from_v1).resolve(strict=True)
+    previous_v3 = getattr(args, "from_v3", None)
+    from_version = 3 if previous_v3 else 2 if batch else 1
+    source = (previous_v3 or (args.from_v2 if batch else args.from_v1)).resolve(strict=True)
     output = args.output.resolve()
     if output.exists() or output.is_relative_to(source):
         raise ValueError("Для миграции нужен новый каталог вне исходного запуска")
@@ -67,14 +70,17 @@ def migrate(args, config, routing, docs, corpus_sha, corpus_manifest_sha, batch=
             docs = [doc for doc in docs if doc["document_id"] in selected]
             config_data = config.model_dump(mode="json")
             source_config = config_data | ({"router": old["router"]} if batch else {})
+            if previous_v3:
+                source_config["batch"] = old["batch"]
             if json.loads((source / "configuration.json").read_text(encoding="utf-8")) != source_config:
                 raise ValueError(f"Конфигурация v{from_version} не совпадает с исходным запуском")
             expected = pipeline.build_manifest(old["question_count"], docs, corpus_sha, config,
                                                corpus_manifest_sha=corpus_manifest_sha,
-                                               routing=routing if batch else None, scope=args.quota_scope)
+                                               routing=routing if batch else None, scope=args.quota_scope,
+                                               batch=batch if previous_v3 else None)
             if batch:
-                if digest(old["code_sha256"]) != V2_CODE_DIGEST:
-                    raise ValueError("Checkpoint записан неизвестной версией v2")
+                if digest(old["code_sha256"]) != (V3_CODE_DIGEST if previous_v3 else V2_CODE_DIGEST):
+                    raise ValueError(f"Checkpoint записан неизвестной версией v{from_version}")
                 expected["code_sha256"] = old["code_sha256"]
                 expected["quota_db"] = str(args.quota_db.resolve())
             else:
@@ -126,7 +132,8 @@ def migrate(args, config, routing, docs, corpus_sha, corpus_manifest_sha, batch=
             new.update(run_id=old["run_id"] if batch else "v1-" + digest(old), quota_db=str(args.quota_db.resolve()),
                        started_utc=old["started_utc"], initial_git_revision=pipeline.git_revision(), migration=migration)
             with store.transaction() as db:
-                Store.write(db, "run", "v2_manifest" if batch else "legacy_manifest", old)
+                archive = "v3_previous_manifest" if previous_v3 else ("v2_manifest" if batch else "legacy_manifest")
+                Store.write(db, "run", archive, old)
                 Store.write(db, "run", "manifest", new)
             (work / "ragas_graph.json").write_bytes(graph_file)
             for name in ("questions.jsonl", "questions.csv"):
@@ -247,6 +254,7 @@ def log_mlflow(uri, manifest, status, counts, stats):
                                          "fallback_attempts", "http_seconds")}
     metrics.update({f"accepted.{category}.{variant}": count for (category, variant), count in counts.items()})
     for model, row in stats["models"].items():
+        model = re.sub(r"[^a-zA-Z0-9_.\-/]", "_", model)
         metrics.update({f"{model}.{key}": row[key] for key in
                         ("prompt_tokens", "completion_tokens", "http_seconds", "fallback_attempts")})
         metrics.update({f"{model}.status.{key}": count for key, count in row["status"].items()})
@@ -295,6 +303,7 @@ def parse_args(argv):
     parser.add_argument("--stage", choices=("all", "audit", "probe", "compare", "migrate", *pipeline.STAGES), default="all")
     parser.add_argument("--from-v1", type=Path)
     parser.add_argument("--from-v2", type=Path)
+    parser.add_argument("--from-v3", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--diagnostic-report", type=Path)
     parser.add_argument("--embedding-model", type=Path, default=pipeline.ROOT.parent / "embedding-models/intfloat__e5-small-v2")
@@ -304,6 +313,8 @@ def parse_args(argv):
     parser.add_argument("--smoke-documents", type=pipeline.smoke_size)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--confirm-free-tier", action="store_true")
+    parser.add_argument("--free-providers", action="store_true")
+    parser.add_argument("--preflight", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -316,7 +327,7 @@ def main(argv=None):
         config = pipeline.Config.model_validate(tomllib.loads(args.config.read_text(encoding="utf-8")))
         routing = RouterConfig.model_validate(tomllib.loads(args.router_config.read_text(encoding="utf-8")))
         batch = None
-        if args.profile == "v3" or args.from_v2:
+        if args.profile == "v3" or args.from_v2 or args.from_v3:
             batch = BatchSettings.model_validate(tomllib.loads(args.batch_config.read_text(encoding="utf-8"))
                                                  if args.batch_config else {})
         if not args.quota_scope.strip():
@@ -327,9 +338,10 @@ def main(argv=None):
             raise ValueError("Укажите отдельный каталог --output")
         if args.output and args.quota_db.resolve().is_relative_to(args.output.resolve()):
             raise ValueError("Реестр квот должен быть вне каталога конкретного запуска")
-        if args.stage == "migrate" and (args.corpus != "Corpus200" or bool(args.from_v1) == bool(args.from_v2)
+        if args.stage == "migrate" and (args.corpus != "Corpus200" or
+                                        sum(bool(value) for value in (args.from_v1, args.from_v2, args.from_v3)) != 1
                                         or not args.output or args.resume):
-            raise ValueError("Для миграции Corpus200 укажите --from-v2 или --from-v1 и новый --output")
+            raise ValueError("Для миграции Corpus200 укажите --from-v3, --from-v2 или --from-v1 и новый --output")
         if args.corpus != "Corpus200" or args.stage == "migrate":
             print("ВНИМАНИЕ: ПРОВЕРКА ЗАКРЕПЛЁННЫХ ВХОДОВ МОЖЕТ ЗАНЯТЬ ВРЕМЯ.", flush=True)
         docs, corpus_sha, manifest_sha = ragas_corpus.load(args)
@@ -341,7 +353,8 @@ def main(argv=None):
         if os.environ.get("PYTHONHASHSEED") != str(config.seed):
             raise ValueError(f"Перед запуском установите PYTHONHASHSEED={config.seed}")
         if args.stage == "migrate":
-            return migrate(args, config, routing, docs, corpus_sha, manifest_sha, batch if args.from_v2 else None)
+            return migrate(args, config, routing, docs, corpus_sha, manifest_sha,
+                           batch if args.from_v2 or args.from_v3 else None)
         if args.stage in ("all", "graph", "originals", "paraphrases"):
             print("ВНИМАНИЕ: ЭТАП МОЖЕТ ЗАНЯТЬ ДЛИТЕЛЬНОЕ ВРЕМЯ И РАСХОДУЕТ КВОТУ GROQ.", flush=True)
         return pipeline.run(args, config, docs, corpus_sha, dataset=args.corpus,
