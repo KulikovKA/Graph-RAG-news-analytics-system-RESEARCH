@@ -25,7 +25,11 @@ from typing import Literal, NotRequired, TypeAlias, TypedDict
 TARGET_NAMESPACE = "relex_sem_e5_small_name_t095_ner_t046_er2f3_concept_v2_sem_name_t0830"
 SHARED_CONCEPTS_V2_NAMESPACE = "relex_corpus100_shared_concepts_v2"
 CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE = "relex_corpus30_shared_concepts_v2_control"
-SHARED_CONCEPTS_V2_NAMESPACES = frozenset({SHARED_CONCEPTS_V2_NAMESPACE, CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE})
+# Явно разрешённые исследовательские проекции; правила обхода V2 остаются общими.
+SHARED_CONCEPTS_V2_NAMESPACES = frozenset({
+    SHARED_CONCEPTS_V2_NAMESPACE, CORPUS30_SHARED_CONCEPTS_V2_NAMESPACE,
+    "corpus500_random", "corpus500_balanced", "corpus500_paired_abstract", "corpus500_paired_fulltext",
+})
 MAX_PHYSICAL_HOPS = 5
 MAX_SEMANTIC_HOPS = 1
 MAX_CONCEPT_BRIDGES = 1
