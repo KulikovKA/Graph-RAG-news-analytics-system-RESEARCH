@@ -1,0 +1,71 @@
+import hashlib
+from contextlib import closing
+
+import pytest
+
+from cgraph import corpus200_ragas as pipeline, ragas_codex as codex
+from cgraph.corpus200_ragas_api import InvalidResult, Store
+
+
+def source(key, text):
+    return dict(document_id=key, text=text, start=0, end=len(text),
+                text_sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
+def scenario():
+    return dict(id="a" * 64, category=pipeline.CATEGORIES[1], variant="original", persona="Research Analyst",
+                contexts=[source("A", "α increased to 35% after treatment."),
+                          source("B", "The control group showed no change.")])
+
+
+def draft():
+    return dict(question="What happened after treatment and in the control group?",
+                answer="The treated group reached 35%, and the control group showed no change.",
+                quotes=[dict(document_id="A", quote="increased to 35% after treatment"),
+                        dict(document_id="B", quote="control group showed no change")])
+
+
+def review():
+    return dict(reviewer="independent", blind_answer="35% with treatment and no change in controls",
+                missing={"A": "treatment result", "B": "control result"},
+                english=True, grounded=True, equivalent=True, duplicate=False)
+
+
+def test_candidate_offsets_and_distinct_source_review():
+    row = codex.candidate(scenario(), draft())
+    assert row["evidence"][0]["start"] == 2
+    with pytest.raises(InvalidResult, match="missing_source_evidence"):
+        codex.candidate(scenario(), dict(draft(), quotes=draft()["quotes"][:1]))
+    with pytest.raises(InvalidResult, match="source_necessity"):
+        codex.check_review(dict(review(), missing={"A": "treatment result"}), row, [])
+    with pytest.raises(ValueError, match="E5"):
+        codex.check_review(review(), row, [(0.96, "prior", "Other question?")])
+    codex.check_review(review(), row, [])
+
+
+def test_atomic_checkpoint_and_blind_material(tmp_path):
+    item = scenario()
+    key = item["id"]
+    row = codex.candidate(item, draft())
+    batch = dict(id="0001", scenarios=[item], author="Codex", draft_sha256="hash",
+                 prepared={key: dict(row=row, neighbors=[])})
+    manifest = dict(baseline={category: dict(original=0, paraphrase=0) for category in pipeline.CATEGORIES},
+                    dataset="Corpus200", graph_sha256="hash")
+    codex.materials(tmp_path, batch)
+    blind = codex.read(tmp_path / "0001-blind.json")
+    assert list(blind[0]) == ["category", "contexts", "id", "question"]
+    assert row["reference_answer"] not in str(blind)
+    path = tmp_path / "state.sqlite3"
+    with closing(Store(path)) as store:
+        store.put("codex_batch", batch["id"], batch)
+        with pytest.raises(ValueError, match="решение"):
+            codex.accept(store, batch, {}, manifest, item["contexts"])
+        assert store.count("question") == 0
+        codex.accept(store, batch, {key: review()}, manifest, item["contexts"])
+    with closing(Store(path)) as store:
+        assert store.rows("question") == [row]
+        assert store.get("codex_batch", batch["id"])["done"]
+        assert store.get("candidate", key)["reason"] == "accepted"
+        with pytest.raises(ValueError, match="повторный вопрос"):
+            codex.accept(store, batch, {key: review()}, manifest, item["contexts"])
+        assert store.count("question") == 1
