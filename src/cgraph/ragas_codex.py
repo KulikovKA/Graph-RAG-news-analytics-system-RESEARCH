@@ -145,7 +145,11 @@ def original_scenarios(output, category, config, processed):
     graph = graph_load(read(output / "ragas_graph.json"))
     for turn in range(config.max_passes):
         seed = config.seed + turn
-        for view in subgraphs(graph, category, seed):
+        views = subgraphs(graph, category, seed)
+        if category == pipeline.CATEGORIES[2]:
+            views = sorted(views, key=lambda view: view.relationships[0].get_property("summary_similarity"),
+                           reverse=True)
+        for view in views:
             if view.relationships and not distinct_sources(view.relationships[0]):
                 continue
             nodes = sorted(view.nodes, key=lambda node: str(node.id))
@@ -159,6 +163,7 @@ def original_scenarios(output, category, config, processed):
             edge = view.relationships[0] if view.relationships else None
             yield dict(id=key, category=category, variant="original", contexts=contexts, seed=seed,
                        nodes=node_ids, edge=str(edge.id) if edge else None, focus=focus,
+                       summary_similarity=edge.get_property("summary_similarity") if edge else None,
                        persona=PERSONAS[int(key[:8], 16) % len(PERSONAS)][0])
 
 
@@ -262,7 +267,8 @@ def accept(store, batch, reviews, manifest, docs):
                 reason = str(exc)
             else:
                 trace = dict(question_id=row["question_id"], method=METHOD, scenario_id=key,
-                             scenario={field: scenario[field] for field in ("nodes", "edge", "seed", "attempt")
+                             scenario={field: scenario[field] for field in
+                                       ("nodes", "edge", "seed", "attempt", "summary_similarity")
                                        if field in scenario}, generator=batch["author"], batch_id=batch["id"],
                              draft_sha256=batch["draft_sha256"], review=review, e5_neighbors=result["neighbors"],
                              graph_sha256=manifest["graph_sha256"])
@@ -286,22 +292,23 @@ def next_batch(args, store, config, manifest, counts, passed):
 
     processed = {scenario["id"] for batch in store.rows("codex_batch") for scenario in batch["scenarios"]}
     quota = phase_targets(manifest, passed)
+    scenarios = []
     for variant in VARIANTS:
         for category in pipeline.CATEGORIES:
             if args.category and category != args.category:
                 continue
-            remaining = quota[category][variant] - counts[category][variant]
-            if remaining <= 0:
+            size = min(args.size - len(scenarios), quota[category][variant] - counts[category][variant])
+            if size <= 0:
                 continue
             pool = (original_scenarios(args.output, category, config, processed) if variant == "original"
                     else paraphrase_scenarios(store.rows("question"), category, config, processed))
-            scenarios = list(islice(pool, min(args.size, remaining)))
-            if scenarios:
-                key = f"{store.count('codex_batch') + 1:04d}"
-                batch = dict(id=key, scenarios=scenarios)
-                store.put("codex_batch", key, batch)
-                return batch
-    return None
+            scenarios.extend(islice(pool, size))
+    if not scenarios:
+        return None
+    key = f"{store.count('codex_batch') + 1:04d}"
+    batch = dict(id=key, scenarios=scenarios, scheduler_git_revision=pipeline.git_revision())
+    store.put("codex_batch", key, batch)
+    return batch
 
 
 def materials(output, batch):

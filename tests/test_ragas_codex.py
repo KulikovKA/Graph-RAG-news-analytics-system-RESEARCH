@@ -1,5 +1,6 @@
 import hashlib
 from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
 
@@ -69,3 +70,17 @@ def test_atomic_checkpoint_and_blind_material(tmp_path):
         with pytest.raises(ValueError, match="повторный вопрос"):
             codex.accept(store, batch, {key: review()}, manifest, item["contexts"])
         assert store.count("question") == 1
+
+
+def test_next_batch_combines_cells_without_exceeding_remaining_quota(tmp_path, monkeypatch):
+    def originals(output, category, config, processed):
+        return (dict(id=f"{category}-{i}", category=category) for i in range(20))
+
+    monkeypatch.setattr(codex, "original_scenarios", originals)
+    baseline = {category: dict(original=0, paraphrase=0) for category in pipeline.CATEGORIES}
+    counts = {category: dict(original=pair[0] - 4, paraphrase=0) for category, pair in codex.PILOT.items()}
+    args = SimpleNamespace(output=tmp_path, size=10, category=None)
+    with closing(Store(tmp_path / "run.sqlite3")) as store:
+        batch = codex.next_batch(args, store, None, dict(baseline=baseline), counts, False)
+        assert [row["category"] for row in batch["scenarios"]] == [
+            pipeline.CATEGORIES[0]] * 4 + [pipeline.CATEGORIES[1]] * 4 + [pipeline.CATEGORIES[2]] * 2
