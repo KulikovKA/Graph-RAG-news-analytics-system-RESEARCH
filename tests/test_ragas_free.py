@@ -141,3 +141,26 @@ def test_generation_fallback_initializes_stock_checkpoint_for_control(tmp_path, 
                              BatchCalls(gateway, store, BatchSettings(), stop))
         assert all(row.reference and row.user_input for row in samples)
         assert len(sent) == 3 and store.count("raw_sample") == 2
+
+
+def test_free_endpoint_without_format_parameter_uses_strict_local_object_parsing(tmp_path, routes):
+    seen = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+                                                        "message": {"content": '```json\n{"english":true}\n```'}}]})
+
+    data = {"data": {"endpoints": [endpoint(supported_parameters=["temperature", "max_tokens"])]}}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=data))) as metadata:
+        model = discover(metadata, CANDIDATES[4])[0][0]
+    with (closing(Store(":memory:")) as store,
+          closing(Ledger(tmp_path / "ledger.sqlite3", "test", "run", profile())) as ledger,
+          httpx.Client(transport=httpx.MockTransport(transport)) as client):
+        gateway = Router(None, ledger, store, with_models(routes, {"nv": model}, set()), Encoding(), 12,
+                         threading.Event())
+        gateway.openrouter = client
+        assert gateway.object("Return a JSON object", system="Use exact boolean types") == {"english": True}
+    assert "response_format" not in seen[0]
+    assert seen[0]["provider"]["max_price"]["completion"] == 0

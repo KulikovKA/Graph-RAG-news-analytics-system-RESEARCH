@@ -35,3 +35,10 @@ v2 принял 4/6 на трёх категориях за 12 запросов 
 & $Py -X utf8 -m cgraph.ragas_testset --stage migrate --from-v3 artifacts/corpus200_ragas_v3_free --output artifacts/corpus200_ragas_v3_resume
 & $Py -X utf8 -m cgraph.ragas_testset --resume --free-providers --single-protocol --confirm-free-tier --output artifacts/corpus200_ragas_v3_resume
 ```
+
+Этот запуск сохранил один сгенерированный кандидат и 22 уже принятых вопроса. Валидация ERNIE дважды получила HTTP 429, Gemma получила ещё один 429 на пробе. Скрипт закрылся с кодом 75 после ограниченного ожидания. На тот момент по общему реестру оставалось 28 бесплатных запросов. Продолжение проверяет и endpoints, которые принимают параметры лимита, но возвращают структурированный ответ по инструкции без параметра `response_format`. Для допуска они должны пройти те же проверки пакета и дополнительную строгую одиночную пробу. Цена и привязка endpoint защищаются теми же настройками API.
+
+```powershell
+& $Py -X utf8 -m cgraph.ragas_testset --stage migrate --from-v3 artifacts/corpus200_ragas_v3_resume --output artifacts/corpus200_ragas_v3_active
+& $Py -X utf8 -m cgraph.ragas_testset --resume --free-providers --single-protocol --confirm-free-tier --output artifacts/corpus200_ragas_v3_active
+```

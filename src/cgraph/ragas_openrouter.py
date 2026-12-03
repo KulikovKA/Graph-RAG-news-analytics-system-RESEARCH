@@ -42,10 +42,11 @@ def discover(client, upstream):
         supported = set(row.get("supported_parameters") or [])
         if status != 0 or not isinstance(tag, str) or not zero_prices(pricing):
             continue
-        if not {"max_tokens", "temperature", "response_format"} <= supported:
+        if not {"max_tokens", "temperature"} <= supported:
             continue
         result.append(FreeEndpoint(model=f"openrouter::{upstream}@{tag}", upstream=upstream, endpoint=tag,
-                                   schema_supported="structured_outputs" in supported,
+                                   schema_supported={"response_format", "structured_outputs"} <= supported,
+                                   json_supported="response_format" in supported,
                                    reasoning_supported="reasoning" in supported, rpm=20, rpd=1000,
                                    tpm=60000, tpd=3000000, token_multiplier=1.30,
                                    context_limit=row.get("context_length"), completion_limit=row.get("max_completion_tokens")))
@@ -80,7 +81,10 @@ PROBE_QA = (
 
 
 def check_quality(gateway, alias, model=None):
-    cache_id = digest(["free-probe-v3.1", alias, model.model_dump() if model else None])
+    profile = model.model_dump() if model else None
+    if profile and profile.get("json_supported"):
+        profile.pop("json_supported")
+    cache_id = digest(["free-probe-v3.1", alias, profile])
     cached = gateway.store.get("provider_probe", cache_id)
     if cached:
         return True
@@ -102,6 +106,17 @@ def check_quality(gateway, alias, model=None):
           and positive.get("needed_document_ids") == ["s"]
           and {"document_id": "s", "quote": QUOTE} in (positive.get("quotes") or [])
           and by_id["1"].get("grounded") is False)
+    if ok:
+        if isinstance(model, FreeEndpoint) and not model.json_supported:
+            try:
+                singleton = gateway.object(
+                    f'Source s: {QUOTE} Does it state that the tray retained 17 grams? '
+                    'Return a JSON object with boolean grounded and an exact quote.',
+                    system="Return only a JSON object.", role="validation", only=alias,
+                )
+                ok = singleton.get("grounded") is True and singleton.get("quote") == QUOTE
+            except (InvalidResult, ProviderError):
+                ok = False
     if ok:
         gateway.store.put("provider_probe", cache_id, {"model": model.model if model else alias, "quality": "PASS"})
     return ok

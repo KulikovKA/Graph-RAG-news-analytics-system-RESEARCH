@@ -1,7 +1,9 @@
 """Маршрутизация Groq и общий для запусков журнал квот."""
 
 import math
+import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -73,6 +75,7 @@ class FreeEndpoint(ModelQuota):
     endpoint: str
     schema_supported: bool
     reasoning_supported: bool
+    json_supported: bool = True
     context_limit: int | None = None
     completion_limit: int | None = None
 
@@ -419,6 +422,8 @@ class Router(Groq):
                             response_format={"type": "json_object"},
                             provider={"only": [model.endpoint], "allow_fallbacks": False, "require_parameters": True,
                                       "max_price": {"prompt": 0, "completion": 0, "request": 0}})
+                if not model.json_supported:
+                    body.pop("response_format")
                 if model.reasoning_supported:
                     body["reasoning"] = {"effort": "low", "exclude": True}
             if schema and (model.schema_supported if isinstance(model, FreeEndpoint)
@@ -584,12 +589,13 @@ class Router(Groq):
                                                     "request too large", "max_tokens_per_request"))):
                 self.ledger.finish(attempt, name, "request_too_large", response)
                 raise RequestTooLarge(f"Groq HTTP {code}: превышен размер запроса")
-            elif schema and code == 400 and payloads[name]["response_format"]["type"] == "json_schema":
+            elif schema and code == 400 and payloads[name].get("response_format", {}).get("type") == "json_schema":
                 self.schema_disabled.add(name)
                 self.ledger.finish(attempt, name, "schema_rejected", response)
                 if single:
                     raise InvalidResult(f"{provider} отклонил структурированный формат")
-            elif code in (401, 402, 403, 404) or billing or (code == 400 and "model_decommissioned" in message):
+            elif (code in (401, 402, 403, 404) or billing or
+                  (code == 400 and (is_or or "model_decommissioned" in message))):
                 self.disabled.add(name)
                 self.ledger.finish(attempt, name, str(code), response)
                 if single or self.wait_budget is None:
@@ -619,6 +625,22 @@ class Router(Groq):
     def object(self, prompt, *, system, role="generation", only=None):
         body = self.complete(prompt, system=system, role=role, only=only)
         return self.parse_object(body)
+
+    @staticmethod
+    def parse_object(body):
+        try:
+            return Groq.parse_object(body)
+        except InvalidResult:
+            try:
+                choice = body["choices"][0]
+                content = choice["message"]["content"]
+                fenced = re.fullmatch(r"\s*```(?:json)?\s+(.+?)\s*```\s*", content, re.I | re.S)
+                result = json.loads(fenced[1]) if fenced and choice["finish_reason"] == "stop" else None
+                if isinstance(result, dict):
+                    return result
+            except (KeyError, IndexError, TypeError, ValueError):
+                pass
+            raise
 
 
 def free_usage(body):
