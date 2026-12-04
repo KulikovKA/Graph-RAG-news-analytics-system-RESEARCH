@@ -102,3 +102,16 @@ def test_duplicate_question_is_rejected(sources):
     with pytest.raises(ValueError, match="Лексический дубль"):
         extension.candidate_neighbors(row, [prior], np.array([1.]),
                                       dict(lexical_duplicate_threshold=.9, semantic_candidate_threshold=.8))
+
+
+def test_full_cue_screen_keeps_missing_signals_separate():
+    from cgraph.corpus200_cue_audit import screen
+
+    docs = {"a": dict(title="Vienna Model", text="Vienna electrolysis"),
+            "b": dict(title="Bordeaux Case", text="Bordeaux distillation")}
+    case = dict(question_type="multi_hop_specific", variant="original", document_ids=["a", "b"])
+    explicit = dict(case, question_id="explicit", question="How do Vienna electrolysis and Bordeaux distillation differ?")
+    hidden = dict(case, question_id="hidden", question="What contrast with Vienna electrolysis was reported?")
+    out = list(screen([explicit, hidden], docs))
+    assert out[0]["has_separate_lexical_cues"] is True
+    assert out[1]["has_separate_lexical_cues"] is False and not out[1]["cues"]["b"]
