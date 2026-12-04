@@ -24,9 +24,11 @@ def draft():
 
 
 def test_chain_offsets_and_public_projection(sources):
+    del sources["b"]["license"]
     row = extension.draft_row(draft(), sources)
     assert row["evidence"][0]["start"] == 3
     assert row["contexts"][0]["text"] == sources["a"]["text"][3:]
+    assert row["contexts"][1]["license"] is None
     assert extension.draft_row(dict(row, steps=row["evidence_chain"]), sources) == row
     public = extension.public_row(row)
     assert "contexts" not in public and "quote" not in public["evidence_provenance"][0]

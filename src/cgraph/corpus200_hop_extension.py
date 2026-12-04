@@ -24,6 +24,8 @@ BASELINE_SHA = "39edd75b34df754fa50bbb0b483d30eef2c99189e5abb17e149f5aadf53f2289
 CONFIG = ROOT / "config/corpus200_ragas.toml"
 QUOTAS = {"single_hop_specific": 60, "multi_hop_specific": 120, "multi_hop_abstract": 120}
 AUDIT_LABELS = {"dependent", "parallel", "insufficient", "uncertain"}
+# Первый релиз сохранял совместимые записи для документов с заполненной лицензией.
+PREVIOUS_TOOL_SHA = "abdf15569473cee84989e4dc646657edf2ef01f443242120d3a1cc3f82bf2821"
 
 
 def rows(path):
@@ -83,7 +85,8 @@ def draft_row(draft, documents):
     contexts = []
     for source in ids:
         doc = documents[source]
-        context = {key: doc[key] for key in ("document_id", "text_sha256", "title", "source_url", "doi", "license")}
+        context = {key: doc[key] for key in ("document_id", "text_sha256", "title", "source_url", "doi")}
+        context["license"] = doc.get("license")
         contexts.append(dict(context, start=0, end=len(doc["text"]), text=doc["text"]))
     quotes = [{"document_id": step["document_id"], "quote": step["quote"]} for step in steps]
     evidence = evidence_spans(quotes, contexts)
@@ -269,8 +272,12 @@ def export(output, store, baseline, documents, manifest):
              "| Категория | Вариант | Вердикт | Вопросов |", "|---|---|---|---:|"]
     lines.extend(f"| {kind} | {variant} | {label} | {count} |"
                  for (kind, variant, label), count in sorted(audit_counts.items()))
+    hops = Counter(len(row["evidence_chain"]) for row in accepted)
+    sources = Counter(len(row["document_ids"]) for row in accepted)
     lines.extend(["", "## Новый набор", "", *(f"- `{kind}` — {count}." for kind, count in QUOTAS.items()),
-                  f"- Проверено пакетов кандидатов из {store.count('review')} отдельных решений Codex.",
+                  f"- Решений Codex по кандидатам — {store.count('review')}, принятых — {len(accepted)}.",
+                  f"- Распределение по длине цепочки — {dict(sorted(hops.items()))}.",
+                  f"- Распределение по числу источников — {dict(sorted(sources.items()))}.",
                   f"- Независимых источников в наборе — {len({doc for row in accepted for doc in row['document_ids']})}.",
                   f"- SHA-256 публичного JSONL — `{file_sha(output / 'public-questions.jsonl')}`.",
                   f"- SHA-256 корпуса — `{manifest['corpus_sha256']}`.",
@@ -305,9 +312,14 @@ def main(argv=None):
                 raise ValueError("Нужен отдельный каталог для нового run")
             atomic_text(marker, json_text(manifest))
         pinned = json.loads(marker.read_text(encoding="utf-8"))
-        if {k: v for k, v in pinned.items() if k != "code_commit"} != {k: v for k, v in manifest.items() if k != "code_commit"}:
+        versions = {manifest["script_sha256"], PREVIOUS_TOOL_SHA}
+        identity_fields = {"code_commit", "script_sha256"}
+        if (pinned["script_sha256"] not in versions
+                or {k: v for k, v in pinned.items() if k not in identity_fields} !=
+                {k: v for k, v in manifest.items() if k not in identity_fields}):
             raise ValueError("Изменились инструментарий или замороженные входы")
         with closing(Store(args.output / "extension.sqlite3", legacy=False)) as store:
+            store.put("tooling", manifest["script_sha256"], manifest)
             if args.action == "audit-pack":
                 audit_pack(args.output, baseline, documents)
             elif args.action == "audit":
