@@ -1,5 +1,6 @@
 """Последовательная оценка retrieval, атомарное возобновление и фиксация финалистов."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from statistics import mean
@@ -62,13 +63,39 @@ def identity(config, corpus, plan, index, main_identity, graph_seal, features):
                 embedding_recipe="E5 symmetric query prefix, masked_mean, l2, 512")
 
 
+def sequential_source(path, target):
+    source = checked(path / "manifest.json")
+    if source.get("workers", 1) != 1 or source.get("reuse_sequential") or source["phase"] != "calibration":
+        raise ValueError("Импорт требует исходный последовательный calibration")
+    excluded = {"workers", "reuse_sequential", "identity"}
+    if {k: v for k, v in source.items() if k not in excluded} != {
+            k: v for k, v in target.items() if k not in excluded}:
+        raise ValueError("Последовательный прогон имеет другой план или настройки")
+    a, b = source["identity"], target["identity"]
+    execution_files = {f"src/cgraph/comparison/{name}.py" for name in ("adapters", "runner", "__main__", "reporting")}
+    if ({k: v for k, v in a.items() if k not in ("commit", "code")} !=
+            {k: v for k, v in b.items() if k not in ("commit", "code")}
+            or {k: v for k, v in a["code"].items() if k not in execution_files} !=
+            {k: v for k, v in b["code"].items() if k not in execution_files}):
+        raise ValueError("Последовательный прогон использовал другие данные, модели или код поиска")
+    return digest(source)
+
+
 def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, encoder,
-             output, *, phase, graph_seal=None, features=None, frozen=None, stop_after=None, smoke=False):
+             output, *, phase, graph_seal=None, features=None, frozen=None, stop_after=None, smoke=False,
+             workers=1, reuse_sequential=None):
     validate_config(config)
     if phase not in ("calibration", "test", "ablation") or (smoke and phase != "calibration"):
         raise ValueError("Smoke допускается только на calibration")
     if stop_after is not None and stop_after < 1:
         raise ValueError("stop_after должен быть положительным")
+    if workers not in (1, 4) or (workers == 4 and
+            (phase != "calibration" or config["reranker_recipe"]["kind"] != "bm25")):
+        raise ValueError("Четыре воркера поддерживаются для calibration с BM25-реранкером")
+    if reuse_sequential is not None:
+        reuse_sequential = Path(reuse_sequential).resolve()
+        if workers != 4 or Path(output).resolve() == reuse_sequential:
+            raise ValueError("Импорт последовательных checkpoint требует отдельный run на четырёх воркерах")
     part = "calibration" if phase == "calibration" else "test"
     audit_split(plan["questions"], plan["split"])
     if plan["config_sha256"] != digest(config):
@@ -142,7 +169,8 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
             raise ValueError("Graph snapshot изменился")
     graph = None
     start = perf_counter()
-    with FileLock(str(output / ".lock"), timeout=0):
+    with FileLock(str(output / ".lock"), timeout=0), ThreadPoolExecutor(max_workers=workers) as pool, \
+            tqdm(total=len(jobs), desc=phase, unit="query") as bar:
         manifest_path = output / "manifest.json"
         manifest = dict(identity=signature, phase=phase, smoke=smoke, jobs=len(jobs), selected=settings,
                         configuration=config,
@@ -150,6 +178,9 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
                         index_build_seconds=index["build_seconds"], selection_metric=config["selection_metric"],
                         index_bytes=len(canonical({"sha256": digest(index), "payload": index}))+1,
                         graph_bytes=graph_seal["graph_bytes"] if graph_seal else 0)
+        source_sha = sequential_source(reuse_sequential, manifest) if reuse_sequential else None
+        if workers != 1:
+            manifest.update(workers=workers, reuse_sequential=source_sha)
         if manifest_path.exists():
             if checked(manifest_path) != manifest:
                 raise ValueError("Несовместимый checkpoint: config/data/model/code/split drift")
@@ -160,37 +191,20 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
         split_sha = digest(plan["split"])
         completed = []
         new_checkpoints = 0
-        for method, profile, question in tqdm(jobs, desc=phase, unit="query"):
-            key = digest([method, profile, question["question_id"]])
-            path = output / "checkpoints" / (key + ".json")
-            if path.exists():
-                result = checked(path)
-                if result["job_sha256"] != key or result["run_sha256"] != run_sha:
-                    raise ValueError("Checkpoint принадлежит другому запуску")
-                completed.append(result)
-                continue
-            if perf_counter()-start > config["max_seconds"]:
-                raise RuntimeError("Исчерпан бюджет времени; checkpoint сохранён")
-            if psutil.Process().memory_info().rss > config["max_rss_mb"] * 1024**2:
-                raise RuntimeError("Исчерпан бюджет RSS; checkpoint сохранён")
-            if "graph" in CHANNELS[method] and graph is None:
-                setup_start = perf_counter()
-                graph = GraphReplay(graph_seal, corpus)
-                graph.configure_linker(encoder, tokenizer)
-                save(output / "graph_setup.json", dict(seconds=perf_counter()-setup_start,
-                     graph_bytes=graph_seal["graph_bytes"], mode="local_snapshot_replay"))
+        pending = []
+
+        def measure(method, profile, question, key):
             query = Query(question["question"])
             analysis = query_features.get(digest(query.text)) if query_features else None
             began = perf_counter()
             prior_hits, prior_misses = encoder.hits, encoder.misses
-            with memory_peak() as memory:
-                candidates, diagnostics = retrieve(method, query, profile, baseline, primitives, graph, analysis, score)
-                context = pack(candidates, tokenizer, config["context_tokens"], profile["top_k"])
+            candidates, diagnostics = retrieve(method, query, profile, baseline, primitives, graph, analysis, score)
+            context = pack(candidates, tokenizer, config["context_tokens"], profile["top_k"])
             elapsed = perf_counter()-began
             metrics = retrieval_metrics(context["document_ids"], question["qrels"], question["document_ids"],
                                         question["question_type"].startswith("multi"), question["qrels_complete"])
             unanswerable = corpus["corpus"] == "Corpus500-Abstract-Paired" and question["answer_scope"] == "fulltext_only"
-            result = dict(job_sha256=key, run_sha256=run_sha, method=method, profile=profile,
+            return dict(job_sha256=key, run_sha256=run_sha, method=method, profile=profile,
                 profile_sha256=digest(profile), question_id=question["question_id"],
                 family_id=question.get("original_question_id") or question["question_id"],
                 question_sha256=digest(query.text), qrels_sha256=digest([question["qrels"], question["document_ids"]]),
@@ -198,18 +212,60 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
                 qrels_complete=question["qrels_complete"], unanswerable=unanswerable,
                 corpus=corpus["corpus"], corpus_sha256=corpus_sha, split=part,
                 split_sha256=split_sha, context_budget=config["context_tokens"],
-                metrics=metrics, context=context, latency_seconds=elapsed, peak_rss_bytes=memory["bytes"],
+                metrics=metrics, context=context, latency_seconds=elapsed, execution_workers=workers,
                 diagnostics=diagnostics, embedding_cache_hits=encoder.hits-prior_hits,
                 embedding_cache_misses=encoder.misses-prior_misses,
                 timing_mode="embedding_miss" if encoder.misses-prior_misses else "embedding_hit_or_unused",
                 fixture=corpus.get("fixture", False))
-            save(path, result)
-            completed.append(result)
+
+        def flush():
+            nonlocal new_checkpoints
+            if not pending:
+                return
+            if perf_counter()-start > config["max_seconds"]:
+                raise RuntimeError("Исчерпан бюджет времени; checkpoint сохранён")
+            if psutil.Process().memory_info().rss > config["max_rss_mb"] * 1024**2:
+                raise RuntimeError("Исчерпан бюджет RSS; checkpoint сохранён")
+            with memory_peak() as memory:
+                results = list(pool.map(lambda job: measure(*job[1]), pending))
+            for (path, _), result in zip(pending, results, strict=True):
+                result["peak_rss_bytes"] = memory["bytes"]
+                save(path, result)
+                completed.append(result)
+                bar.update()
+            new_checkpoints += len(pending)
+            pending.clear()
             if memory["bytes"] > config["max_rss_mb"] * 1024**2:
-                raise RuntimeError("Превышен RSS; последний результат сохранён")
-            new_checkpoints += 1
+                raise RuntimeError("Превышен RSS; результаты сохранены")
             if stop_after is not None and new_checkpoints >= stop_after:
                 raise InterruptedError("Остановка после checkpoint; повторите ту же команду без --stop-after")
+
+        for method, profile, question in jobs:
+            key = digest([method, profile, question["question_id"]])
+            path = output / "checkpoints" / (key + ".json")
+            old_path = reuse_sequential / "checkpoints" / path.name if reuse_sequential else None
+            if path.exists() or (old_path is not None and old_path.exists()):
+                existing = path.exists()
+                result = checked(path if existing else old_path)
+                if result["job_sha256"] != key or result["run_sha256"] != (run_sha if existing else source_sha):
+                    raise ValueError("Checkpoint принадлежит другому запуску")
+                if not existing:
+                    result.update(run_sha256=run_sha, execution_workers=1, imported_from=source_sha)
+                    save(path, result)
+                completed.append(result)
+                bar.update()
+                continue
+            if "graph" in CHANNELS[method] and graph is None:
+                flush()
+                setup_start = perf_counter()
+                graph = GraphReplay(graph_seal, corpus)
+                graph.configure_linker(encoder, tokenizer)
+                save(output / "graph_setup.json", dict(seconds=perf_counter()-setup_start,
+                     graph_bytes=graph_seal["graph_bytes"], mode="local_snapshot_replay"))
+            pending.append((path, (method, profile, question, key)))
+            if len(pending) == workers or (stop_after is not None and new_checkpoints + len(pending) == stop_after):
+                flush()
+        flush()
         save(output / "complete.json", {"manifest_sha256": run_sha,
              "rows": {row["job_sha256"]: digest(row) for row in completed}})
     return completed
@@ -219,11 +275,12 @@ def load_run(output):
     output = Path(output)
     manifest = checked(output / "manifest.json")
     marker = checked(output / "complete.json")
-    if marker["manifest_sha256"] != digest(manifest):
+    run_sha = digest(manifest)
+    if marker["manifest_sha256"] != run_sha:
         raise ValueError("Run не завершён или изменился")
     rows = [checked(output / "checkpoints" / (key + ".json")) for key in marker["rows"]]
     if len(rows) != manifest["jobs"] or any(digest(row) != marker["rows"][row["job_sha256"]]
-            or row["run_sha256"] != digest(manifest) for row in rows):
+            or row["run_sha256"] != run_sha for row in rows):
         raise ValueError("Повреждены результаты run")
     return manifest, rows
 

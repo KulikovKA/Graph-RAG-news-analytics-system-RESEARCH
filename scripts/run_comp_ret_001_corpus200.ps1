@@ -5,6 +5,8 @@ param(
     [string]$Python,
     [switch]$PrepareOnly,
     [switch]$Smoke,
+    [ValidateSet(1, 4)][int]$Workers = 1,
+    [switch]$ReuseSequential,
     [ValidateRange(1, 100000)][int]$StopAfter
 )
 
@@ -76,12 +78,24 @@ if ($Smoke) {
     $Mode = 'smoke'
     $Options += '--smoke'
 }
+if ($Workers -eq 4) {
+    $env:OMP_NUM_THREADS = '1'
+    $env:MKL_NUM_THREADS = '1'
+    $env:OPENBLAS_NUM_THREADS = '1'
+    if ($ReuseSequential) {
+        $Options += @('--reuse-sequential', (Join-Path $RunRoot $Mode))
+    }
+    $Mode += '-4workers'
+    $Options += @('--workers', '4')
+} elseif ($ReuseSequential) {
+    throw '-ReuseSequential requires -Workers 4'
+}
 if ($StopAfter) { $Options += @('--stop-after', $StopAfter) }
 $Run = Join-Path $RunRoot $Mode
 Invoke-Comparison run --phase calibration --corpus-seal $Corpus --graph-seal $Graph --recipe $Recipe --plan $Plan --features $Features --index $Index --cache $Cache --config $Config --main-root $MainRoot --output $Run --allow-local-models @Options
 Invoke-Comparison report --run $Run
 if (!$Smoke) {
-    $Frozen = Join-Path $RunRoot 'frozen.json'
+    $Frozen = if ($Workers -eq 4) { Join-Path $RunRoot 'frozen-4workers.json' } else { Join-Path $RunRoot 'frozen.json' }
     if (!(Test-Path -LiteralPath $Frozen)) {
         Invoke-Comparison freeze --calibration $Run --output $Frozen
     }

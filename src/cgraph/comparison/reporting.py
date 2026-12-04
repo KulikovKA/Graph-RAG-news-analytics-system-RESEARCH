@@ -23,20 +23,26 @@ def summarize(rows, samples=2000, seed=20261203):
             groups[common + f"/{field}={row[field]}"].append(row)
     result = {}
     for name, items in groups.items():
+        cohorts = defaultdict(list)
+        for row in items:
+            cohorts[row.get("execution_workers", 1)].append(row)
         times = [row["latency_seconds"] for row in items]
-        cache_modes = {row["timing_mode"] for row in items}
+        cache_modes = {(row.get("execution_workers", 1), row["timing_mode"]) for row in items}
         latency = dict(mean=mean(times), median=median(times), p95=percentile(times, 0.95))
         if len(cache_modes) > 1:
             latency = dict(mean=None, median=None, p95=None)
         latency_by_cache = {}
-        for mode in sorted(cache_modes):
-            values = [row["latency_seconds"] for row in items if row["timing_mode"] == mode]
-            latency_by_cache[mode] = dict(n=len(values), mean=mean(values), median=median(values),
-                                        p95=percentile(values, 0.95))
+        for workers, mode in sorted(cache_modes):
+            values = [row["latency_seconds"] for row in cohorts[workers] if row["timing_mode"] == mode]
+            label = mode if workers == 1 else f"workers={workers}/{mode}"
+            latency_by_cache[label] = dict(n=len(values), mean=mean(values), median=median(values),
+                                         p95=percentile(values, 0.95))
+        peaks = {workers: max(row["peak_rss_bytes"] for row in cohort) for workers, cohort in cohorts.items()}
         result[name] = dict(n=len(items), fixture=any(r["fixture"] for r in items),
             metrics={metric: bootstrap(items, metric, samples, seed) for metric in items[0]["metrics"]},
             latency=latency, latency_by_cache_state=latency_by_cache,
-            peak_rss_bytes=max(row["peak_rss_bytes"] for row in items),
+            peak_rss_bytes=next(iter(peaks.values())) if len(peaks) == 1 else None,
+            peak_rss_by_worker_count=peaks,
             context_tokens_mean=mean(row["context"]["tokens"] for row in items),
             diagnostics={key: mean(row["diagnostics"][key] for row in items)
                          for key in ("candidates_examined", "nodes_read", "edges_read")})
@@ -54,6 +60,7 @@ def export(output, *, samples=None, seed=None):
     for row in rows:
         flat.append({**{key: row[key] for key in ("method", "profile_sha256", "question_id", "question_type",
                      "variant", "answer_scope", "qrels_complete", "unanswerable", "latency_seconds", "peak_rss_bytes")},
+                     "execution_workers": row.get("execution_workers", 1),
                      "context_tokens": row["context"]["tokens"], **row["diagnostics"], **row["metrics"]})
     csv_path = output / "per_question.csv"
     save(output / "per_question.json", flat)
@@ -119,7 +126,8 @@ def export(output, *, samples=None, seed=None):
             (axes[0], "nDCG@10 (known qrels)", [v["metrics"]["ndcg@10"]["mean"] for _, v in shown]),
             (axes[1], "Latency p95, seconds (local replay)",
              [v["latency"]["p95"] if v["latency"]["p95"] is not None else float("nan") for _, v in shown]),
-            (axes[2], "Process peak RSS, MiB (sampled)", [v["peak_rss_bytes"]/1024**2 for _, v in shown])):
+            (axes[2], "Process peak RSS, MiB (sampled)", [v["peak_rss_bytes"]/1024**2
+                if v["peak_rss_bytes"] is not None else float("nan") for _, v in shown])):
             ax.bar(labels, values)
             ax.set_title(title)
             ax.tick_params(axis="x", labelrotation=90)

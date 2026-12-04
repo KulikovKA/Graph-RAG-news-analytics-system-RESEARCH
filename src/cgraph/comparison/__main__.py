@@ -59,6 +59,8 @@ def parser():
     cmd.add_argument("--phase", required=True, choices=("calibration", "test", "ablation"))
     cmd.add_argument("--smoke", action="store_true", help="Только контрольный профиль и до трёх calibration-вопросов")
     cmd.add_argument("--stop-after", type=int, help="Приостановить после N новых checkpoint")
+    cmd.add_argument("--workers", type=int, choices=(1, 4), default=1)
+    cmd.add_argument("--reuse-sequential", type=Path, help="Каталог остановленного последовательного calibration")
     for field in ("graph_seal", "features", "frozen"):
         cmd.add_argument("--" + field.replace("_", "-"), type=Path)
     cmd.add_argument("--allow-local-models", action="store_true")
@@ -130,7 +132,8 @@ def main(argv=None):
             try:
                 evaluate(config, corpus, checked(args.plan), checked(args.index), primitive, main_id,
                          tokenizer, encoder, args.output, phase=args.phase, smoke=args.smoke,
-                         stop_after=args.stop_after, graph_seal=checked(args.graph_seal) if args.graph_seal else None,
+                         stop_after=args.stop_after, workers=args.workers, reuse_sequential=args.reuse_sequential,
+                         graph_seal=checked(args.graph_seal) if args.graph_seal else None,
                          features=feature_data, frozen=checked(args.frozen) if args.frozen else None)
             except InterruptedError as exc:
                 print(exc, file=sys.stderr)

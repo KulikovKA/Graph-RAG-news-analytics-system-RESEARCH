@@ -338,6 +338,41 @@ def test_cli_without_installation():
     assert "seal-corpus" in result.stdout and "e2e" in result.stdout
 
 
+def test_parallel_calibration_reuses_sequential_checkpoint(tmp_path, environment, monkeypatch):
+    import threading
+
+    original = tmp_path / "sequential"
+    with pytest.raises(InterruptedError):
+        runner.evaluate(**environment, phase="calibration", output=original, stop_after=1)
+    old_file = next((original / "checkpoints").glob("*.json"))
+    old_sha = file_sha(old_file)
+    old_key = checked(old_file)["job_sha256"]
+    target = tmp_path / "parallel"
+    threads = set()
+    ready = threading.Barrier(4)
+    real_retrieve = runner.retrieve
+
+    def observe(*args):
+        threads.add(threading.get_ident())
+        ready.wait(timeout=10)
+        return real_retrieve(*args)
+
+    with monkeypatch.context() as context:
+        context.setattr(runner, "retrieve", observe)
+        with pytest.raises(InterruptedError):
+            runner.evaluate(**environment, phase="calibration", output=target, workers=4,
+                            reuse_sequential=original, stop_after=4)
+    assert len(threads) == 4
+    rows = runner.evaluate(**environment, phase="calibration", output=target, workers=4, reuse_sequential=original)
+    imported = next(row for row in rows if row["job_sha256"] == old_key)
+    assert imported["execution_workers"] == 1 and imported["metrics"] == checked(old_file)["metrics"]
+    assert file_sha(old_file) == old_sha
+    assert {row["execution_workers"] for row in rows} == {1, 4}
+    group = reporting.summarize(rows, samples=8)[f"{imported['method']}/{imported['profile_sha256']}/answerable"]
+    assert group["latency"]["mean"] is None and group["peak_rss_bytes"] is None
+    assert set(group["peak_rss_by_worker_count"]) == {1, 4}
+
+
 def test_native_corpus200_publication_without_validation(tmp_path):
     adapters.scripts_on_path()
     from corpus_graph_payload import dumps

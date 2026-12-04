@@ -5,6 +5,7 @@ from hashlib import sha256
 import importlib.util
 from pathlib import Path
 import re
+from threading import RLock, local
 from time import perf_counter
 import tomllib
 
@@ -92,7 +93,8 @@ class Encoder:
     def __init__(self, recipe, cache, *, allow_models=False):
         self.recipe, self.cache, self.allow_models = recipe, cache, allow_models
         self.encoder = None
-        self.hits = self.misses = 0
+        self._counter = local()
+        self._lock = RLock()
         if recipe.get("fixture"):
             self.description = {"fixture": "lexical-vectors-1"}
         else:
@@ -101,7 +103,19 @@ class Encoder:
                 if file_sha(item["path"]) != item["sha256"]:
                     raise ValueError("Изменились файлы E5")
 
+    @property
+    def hits(self):
+        return getattr(self._counter, "hits", 0)
+
+    @property
+    def misses(self):
+        return getattr(self._counter, "misses", 0)
+
     def encode(self, texts):
+        with self._lock:
+            return self._encode(texts)
+
+    def _encode(self, texts):
         def compute(text):
             if self.recipe.get("fixture"):
                 terms = re.findall(r"\w+", text.lower())
@@ -120,8 +134,8 @@ class Encoder:
         vectors = []
         for text in texts:
             value, hit = self.cache.get("embedding", [self.description, text], lambda: compute(text))
-            self.hits += int(hit)
-            self.misses += int(not hit)
+            self._counter.hits = self.hits + int(hit)
+            self._counter.misses = self.misses + int(not hit)
             vectors.append(value)
         array = np.asarray(vectors, dtype=np.float64)
         if not len(texts):
