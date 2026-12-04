@@ -63,8 +63,13 @@ def identity(config, corpus, plan, index, main_identity, graph_seal, features):
 
 
 def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, encoder,
-             output, *, phase, graph_seal=None, features=None, frozen=None, stop_after=None):
+             output, *, phase, graph_seal=None, features=None, frozen=None, stop_after=None, smoke=False):
     validate_config(config)
+    if phase not in ("calibration", "test", "ablation") or (smoke and phase != "calibration"):
+        raise ValueError("Smoke допускается только на calibration")
+    if stop_after is not None and stop_after < 1:
+        raise ValueError("stop_after должен быть положительным")
+    part = "calibration" if phase == "calibration" else "test"
     audit_split(plan["questions"], plan["split"])
     if plan["config_sha256"] != digest(config):
         raise ValueError("План не соответствует конфигурации")
@@ -92,20 +97,32 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
         if not features or not {"recipe", "queries"} <= features.keys():
             raise ValueError("Нужен закреплённый manifest query features")
         query_features = features["queries"]
+        expected_queries = {digest(row["question"]) for row in plan["questions"]
+                            if plan["split"]["assignments"][row["question_id"]] == part}
+        if (features.get("phase") != part or features.get("plan_sha256") != digest(plan)
+                or set(query_features) != expected_queries):
+            raise ValueError("Query features относятся к другому плану или split")
         ids = plan["e2e_ids"]
         if (len(plan["questions"]) != config["dataset_sizes"][corpus["corpus"]]
                 or len(ids) != config["e2e_questions"] or len(set(ids)) != len(ids)
                 or any(plan["split"]["assignments"].get(key) != "test" for key in ids)):
             raise ValueError("Dataset/E2E plan не соответствует конфигурации")
     signature = identity(config, corpus, plan, index, main_identity, graph_seal, features)
-    if phase not in ("calibration", "test", "ablation"):
-        raise ValueError("Неизвестная стадия")
-    if phase in ("test", "ablation") and (not frozen or frozen["identity"] != signature):
-        raise ValueError("До test нужен совместимый frozen config")
-    part = "calibration" if phase == "calibration" else "test"
+    signature["feature_recipe_sha256"] = digest(features.get("recipe")) if features else None
+    if phase in ("test", "ablation"):
+        frozen_identity = frozen["identity"] if frozen else {}
+        if not frozen or {k: v for k, v in signature.items() if k != "features_sha256"} != {
+                k: v for k, v in frozen_identity.items() if k != "features_sha256"}:
+            raise ValueError("До test нужен совместимый frozen config")
     selected = [row for row in plan["questions"] if plan["split"]["assignments"][row["question_id"]] == part]
     settings = {method: profiles(config, method) if phase == "calibration" else [frozen["selected"][method]]
                 for method in config["methods"]}
+    if smoke:
+        per_category = {}
+        for row in sorted(selected, key=lambda row: (row["variant"] != "original", row["question_id"])):
+            per_category.setdefault(row["question_type"], row)
+        selected = list(per_category.values())
+        settings = {method: [config["base"]] for method in config["methods"]}
     if phase == "ablation":
         settings = {method: [dict(frozen["selected"][method], reranker=value) for value in (False, True)]
                     for method in config["methods"]}
@@ -127,7 +144,7 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
     start = perf_counter()
     with FileLock(str(output / ".lock"), timeout=0):
         manifest_path = output / "manifest.json"
-        manifest = dict(identity=signature, phase=phase, jobs=len(jobs), selected=settings,
+        manifest = dict(identity=signature, phase=phase, smoke=smoke, jobs=len(jobs), selected=settings,
                         configuration=config,
                         fixture=corpus.get("fixture", False), plan=plan,
                         index_build_seconds=index["build_seconds"], selection_metric=config["selection_metric"],
@@ -138,13 +155,17 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
                 raise ValueError("Несовместимый checkpoint: config/data/model/code/split drift")
         else:
             save(manifest_path, manifest)
+        run_sha = digest(manifest)
+        corpus_sha = digest(corpus)
+        split_sha = digest(plan["split"])
         completed = []
+        new_checkpoints = 0
         for method, profile, question in tqdm(jobs, desc=phase, unit="query"):
             key = digest([method, profile, question["question_id"]])
             path = output / "checkpoints" / (key + ".json")
             if path.exists():
                 result = checked(path)
-                if result["job_sha256"] != key or result["run_sha256"] != digest(manifest):
+                if result["job_sha256"] != key or result["run_sha256"] != run_sha:
                     raise ValueError("Checkpoint принадлежит другому запуску")
                 completed.append(result)
                 continue
@@ -169,14 +190,14 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
             metrics = retrieval_metrics(context["document_ids"], question["qrels"], question["document_ids"],
                                         question["question_type"].startswith("multi"), question["qrels_complete"])
             unanswerable = corpus["corpus"] == "Corpus500-Abstract-Paired" and question["answer_scope"] == "fulltext_only"
-            result = dict(job_sha256=key, run_sha256=digest(manifest), method=method, profile=profile,
+            result = dict(job_sha256=key, run_sha256=run_sha, method=method, profile=profile,
                 profile_sha256=digest(profile), question_id=question["question_id"],
                 family_id=question.get("original_question_id") or question["question_id"],
                 question_sha256=digest(query.text), qrels_sha256=digest([question["qrels"], question["document_ids"]]),
                 question_type=question["question_type"], variant=question["variant"], answer_scope=question["answer_scope"],
                 qrels_complete=question["qrels_complete"], unanswerable=unanswerable,
-                corpus=corpus["corpus"], corpus_sha256=digest(corpus), split=part,
-                split_sha256=digest(plan["split"]), context_budget=config["context_tokens"],
+                corpus=corpus["corpus"], corpus_sha256=corpus_sha, split=part,
+                split_sha256=split_sha, context_budget=config["context_tokens"],
                 metrics=metrics, context=context, latency_seconds=elapsed, peak_rss_bytes=memory["bytes"],
                 diagnostics=diagnostics, embedding_cache_hits=encoder.hits-prior_hits,
                 embedding_cache_misses=encoder.misses-prior_misses,
@@ -186,9 +207,10 @@ def evaluate(config, corpus, plan, index, primitives, main_identity, tokenizer, 
             completed.append(result)
             if memory["bytes"] > config["max_rss_mb"] * 1024**2:
                 raise RuntimeError("Превышен RSS; последний результат сохранён")
-            if stop_after is not None and len(completed) >= stop_after:
-                raise InterruptedError("Синтетическая остановка после checkpoint")
-        save(output / "complete.json", {"manifest_sha256": digest(manifest),
+            new_checkpoints += 1
+            if stop_after is not None and new_checkpoints >= stop_after:
+                raise InterruptedError("Остановка после checkpoint; повторите ту же команду без --stop-after")
+        save(output / "complete.json", {"manifest_sha256": run_sha,
              "rows": {row["job_sha256"]: digest(row) for row in completed}})
     return completed
 
@@ -208,7 +230,7 @@ def load_run(output):
 
 def freeze(calibration, output):
     manifest, rows = load_run(calibration)
-    if manifest["phase"] != "calibration" or Path(output).exists():
+    if manifest["phase"] != "calibration" or manifest.get("smoke") or Path(output).exists():
         raise ValueError("Freeze требует calibration и новый output")
     # Критерий хранится в manifest через SHA конфигурации и явно передаётся при выборе.
     metric = manifest["selection_metric"]

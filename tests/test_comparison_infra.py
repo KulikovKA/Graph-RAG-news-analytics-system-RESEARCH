@@ -9,7 +9,7 @@ import json
 import pytest
 
 from cgraph.comparison import adapters, contracts, generation, metrics, planning, reporting, runner
-from cgraph.comparison.storage import Cache, digest, read, save
+from cgraph.comparison.storage import Cache, checked, digest, file_sha, read, save
 
 MAIN = Path(__file__).resolve().parents[2] / "Graph-RAG-MAIN-comparison"
 
@@ -336,6 +336,133 @@ def test_cli_without_installation():
     result = subprocess.run([sys.executable, str(contracts.ROOT/"scripts/comparative_retrieval.py"), "--help"],
                             capture_output=True, text=True, check=True)
     assert "seal-corpus" in result.stdout and "e2e" in result.stdout
+
+
+def test_native_corpus200_publication_without_validation(tmp_path):
+    adapters.scripts_on_path()
+    from corpus_graph_payload import dumps
+    from corpus_graph_v2_neo4j import count_payload
+    from shared_concepts_v2_pipeline import write_checked
+
+    corpus = dict(corpus="Corpus200", namespace="relex_corpus100_shared_concepts_v2",
+                  documents=[doc("d1", "Unicode λ exact source")])
+    root = tmp_path / "production"
+    request = "a" * 64
+    folder = root / "generations" / request
+    catalog = folder / "catalog"
+    catalog.mkdir(parents=True)
+    for name in ("memberships.json", "ee.json"):
+        write_checked(catalog / name, {"generation": "gen"})
+    write_checked(catalog / "catalog.json", dict(generation="gen", status="complete", fingerprints={},
+        event_seconds={}, state=dict(cc_counts={}, concepts=[], edges=[], events=[], nesting_rejected=[]),
+        memberships_sha256=file_sha(catalog / "memberships.json"), ee_artifact_sha256=file_sha(catalog / "ee.json")))
+    anchor = corpus["namespace"] + ":d1"
+    catalog_sha = file_sha(catalog / "catalog.json")
+    nodes = {anchor: dict(label="RELEXDocument", properties=dict(corpus["documents"][0], key=anchor,
+        fingerprint="fp", namespace=corpus["namespace"], scv2_generation="gen", scv2_catalog_sha256=catalog_sha))}
+    counts = count_payload(nodes, {})
+    write_checked(folder / "payload.json", dict(nodes=nodes, edges={}, expected=counts, anchor=anchor,
+        fingerprint="fp", generation="gen", catalog_sha256=catalog_sha))
+    write_checked(folder / "source.json", dict(documents={"d1": corpus["documents"][0]}, resolution={"entities": {}}))
+    write_checked(folder / "entities.json", {"entities": []})
+    write_checked(folder / "inputs.json", dict(request=request, metadata={"research_graph": corpus["namespace"]},
+        files_sha256={name: file_sha(folder / name) for name in ("entities.json", "source.json")}))
+    report = dict(status="PASS", counts=counts, readback=dict(nodes=1, relationships=0,
+        cross_namespace=0, sha256=sha256((dumps(nodes[anchor]) + "\n").encode()).hexdigest()))
+    write_checked(folder / "verification.json", report)
+    current = dict(request=request, generation="gen", anchor=anchor, fingerprint="fp", documents=1,
+                   payload_sha256=file_sha(folder / "payload.json"))
+    write_checked(root / "CURRENT.json", current)
+    output = tmp_path / "seal.json"
+    adapters.seal_graph(root, corpus, output)
+    assert checked(output)["publication"] == "historical-phase-none"
+    assert not (folder / "validation.json").exists()
+    write_checked(folder / "validation.json", {"generation": "wrong"})
+    with pytest.raises(ValueError, match="validation"):
+        adapters.seal_graph(root, corpus, tmp_path / "bad-validation.json")
+    write_checked(folder / "validation.json", {key: current[key] for key in ("request", "generation", "payload_sha256")})
+    adapters.seal_graph(root, corpus, tmp_path / "staged.json")
+    assert checked(tmp_path / "staged.json")["publication"] == "staged"
+    report["readback"]["sha256"] = "bad"
+    write_checked(folder / "verification.json", report)
+    with pytest.raises(ValueError, match="read-back"):
+        adapters.seal_graph(root, corpus, tmp_path / "bad-readback.json")
+    marker = root / "CURRENT.json"
+    marker.write_bytes(marker.read_bytes().replace(b'"fp"', b'"zz"'))
+    with pytest.raises(ValueError, match="Corrupt checkpoint"):
+        adapters.checked_graph(marker)
+
+
+def test_feature_and_smoke_boundaries(tmp_path, environment, monkeypatch):
+    from cgraph import query_analysis
+    from cgraph.comparison.__main__ import features
+
+    plan = environment["plan"]
+    save(tmp_path / "plan.json", plan)
+    calls = []
+
+    def analyze(text):
+        calls.append(text)
+        return {"text": text, "mentions": []}
+
+    monkeypatch.setattr(query_analysis, "E3_HASHES", {})
+    monkeypatch.setattr(query_analysis, "QueryAnalyzer", lambda *_args, **_kw: SimpleNamespace(analyze=analyze))
+    out = tmp_path / "features.json"
+    features(SimpleNamespace(allow_local_models=True, model_root=tmp_path, cache=tmp_path / "cache",
+                             plan=tmp_path / "plan.json", output=out, phase="calibration"))
+    selected = [row for row in plan["questions"] if plan["split"]["assignments"][row["question_id"]] == "calibration"]
+    assert calls == [row["question"] for row in selected]
+    assert set(checked(out)["queries"]) == {digest(row["question"]) for row in selected}
+    output = tmp_path / "run"
+    result = runner.evaluate(**environment, phase="calibration", output=output, smoke=True)
+    assert len(result) == 5
+    assert {row["split"] for row in result} == {"calibration"}
+    with pytest.raises(ValueError, match="Freeze"):
+        runner.freeze(output, tmp_path / "frozen.json")
+    with pytest.raises(ValueError, match="Smoke"):
+        runner.evaluate(**environment, phase="test", output=tmp_path / "test", smoke=True)
+
+
+def test_exact_source_split_uses_complete_components():
+    rows = [question(f"q{i}-{j}", [f"d{i}"]) for i, size in enumerate((5, 3, 2)) for j in range(size)]
+    for seed in range(10):
+        assert contracts.audit_split(rows, contracts.split_questions(rows, seed, .5, exact=True))["questions"]["test"] == 5
+    with pytest.raises(ValueError, match="ровно 4"):
+        contracts.split_questions(rows, 7, .4, exact=True)
+
+
+def test_context_packing_avoids_retokenizing_a_full_prefix(monkeypatch):
+    tokenizer = adapters.TextTokenizer(fixture=True)
+    candidates = [dict(document_id=f"W{i}", start=7, text="α beta tail " * 100) for i in range(25)]
+    wrapped = tokenizer.count
+    calls = []
+
+    def count(text):
+        calls.append(text)
+        return wrapped(text)
+
+    monkeypatch.setattr(tokenizer, "count", count)
+    result = adapters.pack(candidates, tokenizer, 400, 20)
+    assert max(map(len, calls[:-1])) <= len(candidates[0]["text"])
+    tokenizer.separate_counts = False
+    assert result == adapters.pack(candidates, tokenizer, 400, 20)
+    assert result["tokens"] == 400
+    assert result["windows"][-1]["end"] == 7 + len(result["windows"][-1]["text"])
+
+
+def test_linker_pins_preserve_subdirectories(tmp_path):
+    (tmp_path / "1_Pooling").mkdir()
+    names = ("config.json", "model.safetensors", "tokenizer.json", "1_Pooling/config.json")
+    pins = {}
+    for name in names:
+        path = tmp_path / name
+        path.write_text(name, encoding="utf-8")
+        pins[name] = file_sha(path)
+    dense = dict(root=str(tmp_path), files=[dict(path=str(tmp_path / name), sha256=pins[name]) for name in names[:3]])
+    adapters.verify_graph_model_files(pins, dense)
+    (tmp_path / "1_Pooling/config.json").write_text("corrupt", encoding="utf-8")
+    with pytest.raises(ValueError, match="1_Pooling/config.json"):
+        adapters.verify_graph_model_files(pins, dense)
 
 
 def test_mlflow_exports_only_aggregates_and_resumes(tmp_path, environment, monkeypatch):

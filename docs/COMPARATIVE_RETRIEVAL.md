@@ -103,9 +103,22 @@ Invoke-Comparison seal-graph --corpus-seal $Corpus --graph-root $GraphRoot --out
 Invoke-Comparison plan --corpus-seal $Corpus --questions $Questions --config $Config --output $Plan
 ```
 
+Для проверенного Corpus200 полный ручной запуск из этого worktree:
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\run_comp_ret_001_corpus200.ps1
+```
+
+Скрипт находит штатные локальные входы, подготавливает отсутствующие артефакты и
+продолжает calibration из того же каталога при повторном запуске. `-PrepareOnly`
+ограничивает запуск подготовкой. `-Smoke` использует отдельный каталог и только
+базовый профиль на calibration. `-StopAfter N` приостанавливает запуск после N
+новых checkpoint, код выхода 75. После этого повторите команду без `-StopAfter`.
+
 `plan` выбирает ровно 300/500 вопросов полными original-family, затем разделяет
 связные компоненты общих источников и original/paraphrase. Test по умолчанию
-70%; фактическая доля зависит от компонент. Уточнение пользователя: размеры
+70%. Для 300 вопросов Corpus200 обязательны ровно 90 calibration и 210 test.
+Для остальных корпусов фактическая доля зависит от компонент. Размеры
 относятся ко **всему** набору, не только test. Если точный размер нельзя набрать
 без разрыва family, источники связывают весь набор либо test меньше E2E size,
 выдаётся ошибка. Нельзя исправлять её переносом Gold между split.
@@ -148,7 +161,7 @@ cache miss останавливает исполнение. Ни одна ком
 
 ```powershell
 # ПРЕДУПРЕЖДЕНИЕ: ЛОКАЛЬНЫЕ МОДЕЛИ И ИНДЕКСАЦИЯ; ВЫПОЛНЯТЬ ПОЗЖЕ.
-Invoke-Comparison features --plan $Plan --model-root $Ner --cache $Cache --output $Features --allow-local-models
+Invoke-Comparison features --phase calibration --plan $Plan --model-root $Ner --cache $Cache --output $Features --allow-local-models
 Invoke-Comparison index --corpus-seal $Corpus --recipe $Recipe --cache $Cache --config $Config --output $Index --allow-local-models
 
 $Common = @('--corpus-seal', $Corpus, '--plan', $Plan, '--index', $Index,
@@ -181,8 +194,12 @@ max_length=1024, timeout_seconds=120. Это существующий MAIN Local
 ## 3. Итоговый retrieval, абляции, paired
 
 ```powershell
-Invoke-Comparison run @Common --phase test --frozen $Frozen --output "$Run/test" --allow-local-models
-Invoke-Comparison run @Common --phase ablation --frozen $Frozen --output "$Run/ablation" --allow-local-models
+$TestFeatures = Join-Path $Run 'features-test.json'
+Invoke-Comparison features --phase test --plan $Plan --model-root $Ner --cache $Cache --output $TestFeatures --allow-local-models
+$TestCommon = $Common.Clone()
+$TestCommon[$TestCommon.Length - 1] = $TestFeatures
+Invoke-Comparison run @TestCommon --phase test --frozen $Frozen --output "$Run/test" --allow-local-models
+Invoke-Comparison run @TestCommon --phase ablation --frozen $Frozen --output "$Run/ablation" --allow-local-models
 Invoke-Comparison report --run "$Run/test"
 Invoke-Comparison report --run "$Run/ablation"
 ```

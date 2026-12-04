@@ -26,15 +26,20 @@ ragas_corpus validators проверяют Corpus200, Random, Balanced и paired
 лицензии PDF, ID, порядок, SHA текстов и точные offsets. Незавершённый Fulltext
 не получает выдуманный pin: оператор фиксирует SHA готового paired manifest
 после DAG. Работать можно только с отдельной неизменной копией входов.
-Для графа используется существующий опубликованный payload.json, CURRENT,
-validation/verification и каталог; граф не перестраивается и Neo4j не нужен.
+Для графа используется опубликованный payload.json, CURRENT, verification и каталог.
+При staged публикации также проверяется `validation.json`. Исторический Corpus200
+в режиме `phase=None` доказывает публикацию сохранённым PASS read-back. Для него
+сверяются хеши CURRENT, payload, каталога и связанных артефактов, graph inputs,
+числа объектов и digest read-back, пересчитанный по локальной проекции штатной
+сериализацией. Для проверки Neo4j не нужен.
 Latency относится к локальному replay проекции, а не к Neo4j серверу.
 
 Вопросы: экспорт JSON/JSONL ragas_codex.py, без чтения/изменения state.sqlite3.
 Связные компоненты original/paraphrase и общих source ID попадают целиком в
 calibration либо test. Проверка пересечений обязательна; слишком крупная
 компонента, пустой split или неизвестный родитель — явная ошибка. Доля test
-приближённая из-за групп. Для paired используется один question/split manifest;
+приближённая из-за групп. Для принятого Corpus200 из 300 вопросов требуется
+точное разбиение 90/210 без разделения компонент. Для paired используется один question/split manifest;
 Fulltext-only помечается отдельным полем answer_scope=fulltext_only.
 В Abstract такие вопросы — диагностические unanswerable, отдельно от основных
 answerable метрик. Random/Balanced имеют различные наборы: агрегаты описательны,
@@ -76,6 +81,11 @@ Retrieval оценивает весь test; E2E — только зафикси�
 
 Новые модули cgraph.comparison: contracts, storage, adapters, metrics, runner,
 reporting, CLI. MAIN выносит существующий BM25 и общий RRF в чистый модуль.
+NER признаки создаются отдельно для calibration и test. Manifest признаков
+привязан к плану и содержит только тексты текущего split; применяемый к test
+frozen config сохраняет тот же рецепт признаков. Smoke использует базовый
+профиль и до одного calibration-вопроса на категорию. Фиксация финалиста
+из smoke запрещена.
 Публикуемые manifests включают code SHA/digests, input/model/config hashes,
 seed, splits, budgets и индекс. Изменение любого из них отвергает resume.
 Checkpoint — atomic replace с checksum, эксклюзивный FileLock; cache по content
@@ -100,6 +110,6 @@ Neo4j reads/writes 0, полные эксперименты 0. Будущие з
 
 ## VERIFY → REVIEW → PUBLISH
 
-Результаты фактически выполненных проверок и blockers:
-reports/retrieval/comparison_infra/VERIFICATION.md. Корпусные измерения NOT RUN.
-Сборка Fulltext и генерация вопросов продолжаются в исходных worktree.
+Первоначальная проверка fixtures описана в [VERIFICATION.md](../../reports/retrieval/comparison_infra/VERIFICATION.md).
+Последующая проверка реальных артефактов и smoke Corpus200 описаны в [CORPUS200_LIVE_AUDIT.md](../../reports/retrieval/comparison_infra/CORPUS200_LIVE_AUDIT.md).
+Полноценные корпусные прогоны остаются NOT RUN.

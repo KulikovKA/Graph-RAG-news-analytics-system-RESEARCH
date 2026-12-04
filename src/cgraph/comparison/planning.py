@@ -104,7 +104,8 @@ def allocate(items, size, seed):
 
 def plan(items, corpus_name, config):
     selected = allocate(items, config["dataset_sizes"][corpus_name], config["seed"])
-    split = split_questions(selected, config["seed"], config["test_fraction"])
+    split = split_questions(selected, config["seed"], config["test_fraction"],
+                            exact=corpus_name == "Corpus200" and len(selected) == 300)
     test = [row for row in selected if split["assignments"][row["question_id"]] == "test"]
     e2e = stratified(test, config["e2e_questions"], config["seed"] + 1)
     return dict(schema="comp-plan-1", questions=selected, split=split,

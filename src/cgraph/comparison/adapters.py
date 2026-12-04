@@ -6,16 +6,47 @@ import importlib.util
 from pathlib import Path
 import re
 from time import perf_counter
+import tomllib
 
 import numpy as np
 from tqdm import tqdm
 
-from .contracts import validate_documents
+from .contracts import ROOT, validate_documents
 from .storage import checked, digest, file_sha, revision, save
 
 CHANNELS = {"bm25": ("bm25",), "dense": ("dense",), "hybrid": ("bm25", "dense"),
             "graph": ("graph",), "hybrid_graph": ("graph", "dense"),
             "hybrid_graph_no_graph": ("dense",)}
+
+
+def checked_graph(path, *, fixture=False):
+    if fixture:
+        return checked(path)
+    scripts_on_path()
+    from shared_concepts_v2_pipeline import load_checked
+
+    return load_checked(path)
+
+
+def scripts_on_path():
+    import sys
+
+    scripts = str(Path(__file__).resolve().parents[3] / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+
+
+def verify_graph_model_files(pins, description):
+    root = Path(description["root"]).resolve()
+    dense = {Path(row["path"]).resolve().relative_to(root).as_posix(): row["sha256"]
+             for row in description["files"]}
+    required = {"config.json", "model.safetensors", "tokenizer.json"}
+    if not required <= pins.keys() & dense.keys() or any(pins[key] != dense[key] for key in pins.keys() & dense.keys()):
+        raise ValueError("Linker и Dense используют разные файлы E5")
+    for name, pin in pins.items():
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or file_sha(path) != pin:
+            raise ValueError(f"Изменился закреплённый файл графового E5: {name}")
 
 
 def main_primitives(root):
@@ -32,6 +63,9 @@ def main_primitives(root):
 class TextTokenizer:
     def __init__(self, path=None, expected=None, *, fixture=False):
         self.fixture = fixture
+        # У закреплённого BERT WordPiece пробел разрывает токенизацию, включая спецтокены.
+        pins = tomllib.loads((ROOT / "config/corpus200_ragas.toml").read_text(encoding="utf-8"))["embedding_files"]
+        self.separate_counts = fixture or expected == pins["tokenizer.json"]
         if fixture:
             self.identity = {"fixture": "unicode-whitespace-1"}
             self.tokenizer = None
@@ -167,39 +201,69 @@ class Baseline:
 
 
 def seal_graph(graph_root, corpus, output):
+    scripts_on_path()
+    from corpus500_catalog_history import load_catalog
+    from corpus_graph_v2 import saved_payload, stored_inputs
+    from corpus_graph_v2_neo4j import count_payload
+    from corpus_graph_payload import dumps
+
     root = Path(graph_root).resolve()
     if Path(output).resolve().is_relative_to(root):
         raise ValueError("Graph seal должен находиться вне исходного графа")
     before = file_sha(root / "CURRENT.json")
-    current = checked(root / "CURRENT.json")
+    current = checked_graph(root / "CURRENT.json")
     request = current["request"]
     if not re.fullmatch("[0-9a-f]{64}", request):
         raise ValueError("Некорректный graph request")
     folder = root / "generations" / request
-    payload = checked(folder / "payload.json")
-    validation = checked(folder / "validation.json")
-    verification = checked(folder / "verification.json")
-    if (file_sha(folder / "payload.json") != current["payload_sha256"]
-            or payload["generation"] != current["generation"]
-            or validation != dict(request=request, generation=current["generation"],
-                                  payload_sha256=current["payload_sha256"])
-            or verification["counts"]["nodes"]["RELEXDocument"] != len(corpus["documents"])):
-        raise ValueError("Граф не полностью опубликован или не прошёл validation")
-    if payload["catalog_sha256"] != file_sha(folder / "catalog/catalog.json"):
-        raise ValueError("Граф отсоединён от каталога")
-    inputs = checked(folder / "inputs.json")
-    if inputs["request"] != request:
-        raise ValueError("Неверный seal графовых входов")
-    for name, pin in inputs["files_sha256"].items():
-        if name not in ("entities.json", "source.json") or file_sha(folder / name) != pin:
-            raise ValueError("Изменились входы графа")
     files = [root / "CURRENT.json"] + [folder / p for p in
-        ("payload.json", "validation.json", "verification.json", "inputs.json", "source.json", "entities.json",
+        ("payload.json", "verification.json", "inputs.json", "source.json", "entities.json",
          "catalog/catalog.json", "catalog/memberships.json", "catalog/ee.json")]
+    pins = {str(p): file_sha(p) for p in files}
+    validation_path = folder / "validation.json"
+    legacy = not validation_path.exists()
+    if not legacy:
+        pins[str(validation_path)] = file_sha(validation_path)
+        if checked_graph(validation_path) != dict(request=request, generation=current["generation"],
+                                                  payload_sha256=current["payload_sha256"]):
+            raise ValueError("Граф не соответствует validation")
+    elif corpus["corpus"] != "Corpus200" or not {"anchor", "fingerprint", "documents"} <= current.keys():
+        raise ValueError("Отсутствует validation для публикации вне исторического Corpus200")
+    verification = checked_graph(folder / "verification.json")
+    catalog_identity = {}
+
+    def check_catalog(catalog):
+        if catalog["status"] != "complete":
+            raise ValueError("Каталог графа не завершён")
+        catalog_identity.update(catalog["fingerprints"])
+
+    # Штатный bounded loader читает исторический каталог без материализации журнала событий.
+    payload = saved_payload(folder, current, catalog_check=check_catalog, catalog_loader=load_catalog)
+    counts = count_payload(payload["nodes"], payload["edges"])
+    readback = sha256()
+    for collection in (payload["nodes"], payload["edges"]):
+        for key in sorted(collection):
+            readback.update((dumps(collection[key]) + "\n").encode("utf-8"))
+    if (verification.get("status") != "PASS" or counts != payload["expected"] or counts != verification["counts"]
+            or counts["nodes"]["RELEXDocument"] != len(corpus["documents"])
+            or verification["readback"] != dict(nodes=len(payload["nodes"]), relationships=len(payload["edges"]),
+                                                cross_namespace=0, sha256=readback.hexdigest())
+            or any(current.get(key, payload[key]) != payload[key] for key in ("anchor", "fingerprint"))
+            or current.get("documents", len(corpus["documents"])) != len(corpus["documents"])):
+        raise ValueError("Опубликованный read-back не подтверждает проекцию графа")
+    inputs = stored_inputs(folder, request)
+    if (inputs.metadata["research_graph"] != corpus["namespace"]
+            or {entity.entity_id: entity.fingerprint for entity in inputs.entities} != catalog_identity
+            or set(inputs.source["resolution"]["entities"]) != catalog_identity.keys()
+            or {key: doc["text_sha256"] for key, doc in inputs.source["documents"].items()}
+            != {doc["document_id"]: doc["text_sha256"] for doc in corpus["documents"]}):
+        raise ValueError("Входы графа, корпус и каталог расходятся")
+    del inputs
     value = dict(schema="comp-graph-1", namespace=corpus["namespace"], corpus_sha256=digest(corpus),
                  folder=str(folder), generation=current["generation"], catalog_sha256=payload["catalog_sha256"],
-                 files={str(p): file_sha(p) for p in files}, graph_bytes=(folder / "payload.json").stat().st_size)
-    GraphReplay(value, corpus)
+                 publication="historical-phase-none" if legacy else "staged", readback=verification["readback"],
+                 files=pins, graph_bytes=(folder / "payload.json").stat().st_size)
+    GraphReplay(value, corpus, payload=payload)
     if before != file_sha(root / "CURRENT.json") or Path(output).exists():
         raise ValueError("CURRENT изменился либо output уже существует")
     save(output, value)
@@ -238,7 +302,7 @@ class SnapshotTransaction:
 
 
 class GraphReplay:
-    def __init__(self, seal, corpus):
+    def __init__(self, seal, corpus, *, payload=None):
         from cgraph.graph_retrieval import GraphRetriever, SharedConceptsGeneration
         if seal["namespace"] != corpus["namespace"] or seal["corpus_sha256"] != digest(corpus):
             raise ValueError("Граф принадлежит другому корпусу")
@@ -247,7 +311,8 @@ class GraphReplay:
                 raise ValueError(f"Изменилась проекция графа: {name}")
         self.seal, self.corpus = seal, corpus
         self.folder = Path(seal["folder"])
-        self.payload = checked(self.folder / "payload.json")
+        self.payload = payload if payload is not None else checked_graph(
+            self.folder / "payload.json", fixture=self.corpus.get("fixture", False))
         if (self.payload["generation"] != seal["generation"]
                 or self.payload["catalog_sha256"] != seal["catalog_sha256"]):
             raise ValueError("Граф не соответствует зафиксированному поколению")
@@ -265,10 +330,14 @@ class GraphReplay:
                     or node["properties"].get("key") != key
                     or node["properties"].get("fingerprint") != self.payload["fingerprint"]):
                 raise ValueError("Некорректная вершина проекции")
+        edge_labels = {"RELEX_REL": ("RELEXEntity", "RELEXEntity"),
+                       "RELEX_MENTIONS": ("RELEXDocument", "RELEXEntity"),
+                       "HAS_SHARED_CONCEPT": ("RELEXEntity", "RELEXConcept")}
         for key, edge in self.payload["edges"].items():
-            if (edge["head"] not in self.payload["nodes"] or edge["tail"] not in self.payload["nodes"]
+            endpoints = tuple(self.payload["nodes"].get(edge[end], {}).get("label") for end in ("head", "tail"))
+            if (edge_labels.get(edge["type"]) != endpoints
                     or edge["properties"].get("namespace") != seal["namespace"]
-                    or edge["properties"].get("key") != key or edge["type"] == "SIMILAR_TO"):
+                    or edge["properties"].get("key") != key):
                 raise ValueError("Некорректное ребро проекции V2")
         generation = SharedConceptsGeneration(seal["generation"], seal["catalog_sha256"])
         self.retriever = GraphRetriever(None, namespace=seal["namespace"], generation=generation)
@@ -277,20 +346,24 @@ class GraphReplay:
 
     def configure_linker(self, encoder, tokenizer):
         from cgraph.entity_linking_v2 import EntityLinkerV2
-        from cgraph.shared_concepts_v2 import Entity
-        bundle = checked(self.folder / "entities.json")
+        from cgraph.shared_concepts_v2 import MODEL, Entity, digest as recipe_digest
+        bundle = checked_graph(self.folder / "entities.json", fixture=self.corpus.get("fixture", False))
         entities = [Entity.create(**row) for row in bundle["entities"]]
-        metadata = checked(self.folder / "inputs.json")["metadata"]
-        pinned = metadata["recipe"]["model_files_sha256"]
-        actual = {Path(row["path"]).name: row["sha256"] for row in encoder.description["files"]}
-        if not pinned.items() <= actual.items():
-            raise ValueError("Linker и Dense используют разные файлы E5")
+        recipe = checked_graph(self.folder / "inputs.json", fixture=self.corpus.get("fixture", False))["metadata"]["recipe"]
         # Штатный S1 контекст использует тот же tokenizer и точные offsets упоминаний.
-        import sys
-        scripts = str(Path(__file__).resolve().parents[3] / "scripts")
-        if scripts not in sys.path:
-            sys.path.insert(0, scripts)
+        scripts_on_path()
         from link_corpus100 import QueryContexts
+        from shared_concepts_v2_pipeline import RECIPE, REVISION, WINDOW
+
+        recipe_sha = recipe_digest(recipe)
+        if (recipe["model"] != MODEL or recipe["revision"] != REVISION or recipe["tokenizer_revision"] != REVISION
+                or recipe["window"] != WINDOW or recipe["embedding"] != RECIPE
+                or any(entity.recipe_hash != recipe_sha for entity in entities)):
+            raise ValueError("Графовые эмбеддинги не соответствуют утверждённому E5/S1")
+        pins = recipe["model_files_sha256"]
+        verify_graph_model_files(pins, encoder.description)
+        if tokenizer.identity != {"tokenizer_sha256": pins["tokenizer.json"]}:
+            raise ValueError("Токенизация графа и baseline различается")
         self.linker = EntityLinkerV2(entities, encoder.description, QueryContexts(tokenizer.tokenizer),
                                    encoder=encoder, namespace=self.seal["namespace"])
 
@@ -370,6 +443,7 @@ def retrieve(method, query, config, baseline, primitives, graph=None, analysis=N
 
 def pack(candidates, tokenizer, budget, top_k):
     windows, seen, text = [], set(), ""
+    packed_tokens = 0
     for row in candidates:
         if row["document_id"] in seen:
             continue
@@ -377,15 +451,24 @@ def pack(candidates, tokenizer, budget, top_k):
             break
         piece = dict(row)
         prefix = ("\n\n" if text else "") + f"[{row['document_id']}] "
+        separate = tokenizer.separate_counts and not any(char.isspace() for char in row["document_id"])
+        available = budget - packed_tokens - tokenizer.count(prefix) if separate else budget
+        if separate and available < 0:
+            continue
         offsets = tokenizer.offsets(row["text"])
-        while offsets and tokenizer.count(text + prefix + row["text"][:offsets[-1][1]]) > budget:
+        while offsets:
+            fragment = row["text"][:offsets[-1][1]]
+            fragment_tokens = tokenizer.count(fragment if separate else text + prefix + fragment)
+            if fragment_tokens <= available:
+                break
             offsets.pop()
         if not offsets:
             continue
-        piece["text"] = row["text"][:offsets[-1][1]]
+        piece["text"] = fragment
         piece["end"] = row["start"] + len(piece["text"])
         windows.append(piece)
         text += prefix + piece["text"]
+        packed_tokens = budget - available + fragment_tokens if separate else fragment_tokens
         seen.add(row["document_id"])
     return dict(document_ids=[row["document_id"] for row in windows], windows=windows,
                 text=text, tokens=tokenizer.count(text))

@@ -80,6 +80,24 @@ def questions(path, documents):
                     or doc["text"][start:end] != ctx.get("text")
                     or ctx.get("text_sha256") != doc["text_sha256"]):
                 raise ValueError("Gold evidence offsets/hash отличаются от снимка")
+        if "evidence" in row:
+            evidence = row["evidence"]
+            if not isinstance(evidence, list) or not evidence:
+                raise ValueError("Пустые цитаты в Gold evidence")
+            context_by_id = {ctx["document_id"]: ctx for ctx in contexts}
+            covered = set()
+            for item in evidence:
+                if not isinstance(item, dict) or item.get("document_id") not in context_by_id:
+                    raise ValueError("Цитата вне Gold contexts")
+                source = item["document_id"]
+                context = context_by_id[source]
+                start, end = item.get("start"), item.get("end")
+                if (type(start) is not int or type(end) is not int or not context["start"] <= start < end <= context["end"]
+                        or documents[source]["text"][start:end] != item.get("quote")):
+                    raise ValueError("Gold quote offsets отличаются от снимка")
+                covered.add(source)
+            if covered != set(ids):
+                raise ValueError("Цитаты не покрывают источники вопроса")
         if row.get("variant") not in ("original", "paraphrase"):
             raise ValueError("Неизвестный variant")
         parent = row.get("original_question_id")
@@ -101,7 +119,7 @@ def questions(path, documents):
     return list(by_id.values())
 
 
-def split_questions(items, seed, test_fraction=0.3):
+def split_questions(items, seed, test_fraction=0.3, *, exact=False):
     if not 0 < test_fraction < 1:
         raise ValueError("test_fraction должен быть между 0 и 1")
     parent = {row["question_id"]: row["question_id"] for row in items}
@@ -135,6 +153,16 @@ def split_questions(items, seed, test_fraction=0.3):
     for group in components[:-1]:
         if len(selected) < target:
             selected.update(group)
+    if exact and len(selected) != target:
+        paths = {0: ()}
+        for i, group in enumerate(components):
+            for size, path in list(paths.items()):
+                total = size + len(group)
+                if total <= target:
+                    paths.setdefault(total, (*path, i))
+        if target not in paths:
+            raise ValueError(f"Source-disjoint split не допускает ровно {target} test-вопросов")
+        selected = {key for i in paths[target] for key in components[i]}
     assignments = {key: "test" if key in selected else "calibration" for key in parent}
     result = {"schema": "comp-split-1", "seed": seed, "assignments": assignments,
               "questions_sha256": digest(items), "components": components}

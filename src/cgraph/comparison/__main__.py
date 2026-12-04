@@ -7,7 +7,7 @@ import sys
 from tqdm import tqdm
 
 from .adapters import Encoder, TextTokenizer, build_index, main_primitives, seal_graph
-from .contracts import ROOT, load_corpus, questions, seal_corpus, validate_documents
+from .contracts import ROOT, audit_split, load_corpus, questions, seal_corpus, validate_documents
 from .planning import plan, validate_config
 from .storage import Cache, checked, digest, file_sha, read, save
 
@@ -26,11 +26,14 @@ def features(args):
     analyzer = QueryAnalyzer(E3Extractor(model), threshold=0.15)
     cache = Cache(args.cache, recipe)
     dataset = checked(args.plan)
+    audit_split(dataset["questions"], dataset["split"])
+    selected = [row for row in dataset["questions"]
+                if dataset["split"]["assignments"][row["question_id"]] == args.phase]
     output = {}
-    for row in tqdm(dataset["questions"], desc="Query-only analysis", unit="query"):
+    for row in tqdm(selected, desc=f"Query-only analysis ({args.phase})", unit="query"):
         text = row["question"]
         output[digest(text)] = cache.get("query_analysis", text, lambda: analyzer.analyze(text))[0]
-    save(args.output, dict(recipe=recipe, queries=output))
+    save(args.output, dict(recipe=recipe, queries=output, phase=args.phase, plan_sha256=digest(dataset)))
 
 
 def parser():
@@ -48,11 +51,14 @@ def parser():
     command("seal-graph", "corpus_seal", "graph_root", "output")
     command("plan", "corpus_seal", "questions", "config", "output")
     cmd = command("features", "plan", "model_root", "cache", "output")
+    cmd.add_argument("--phase", choices=("calibration", "test"), default="calibration")
     cmd.add_argument("--allow-local-models", action="store_true")
     cmd = command("index", "corpus_seal", "recipe", "cache", "config", "output")
     cmd.add_argument("--allow-local-models", action="store_true")
     cmd = command("run", "corpus_seal", "plan", "index", "main_root", "recipe", "cache", "config", "output")
     cmd.add_argument("--phase", required=True, choices=("calibration", "test", "ablation"))
+    cmd.add_argument("--smoke", action="store_true", help="Только контрольный профиль и до трёх calibration-вопросов")
+    cmd.add_argument("--stop-after", type=int, help="Приостановить после N новых checkpoint")
     for field in ("graph_seal", "features", "frozen"):
         cmd.add_argument("--" + field.replace("_", "-"), type=Path)
     cmd.add_argument("--allow-local-models", action="store_true")
@@ -121,11 +127,14 @@ def main(argv=None):
             from .runner import evaluate
             primitive, main_id = main_primitives(args.main_root)
             feature_data = checked(args.features) if args.features else None
-            evaluate(config, corpus, checked(args.plan), checked(args.index), primitive, main_id,
-                     tokenizer, encoder, args.output, phase=args.phase,
-                     graph_seal=checked(args.graph_seal) if args.graph_seal else None,
-                     features=feature_data,
-                     frozen=checked(args.frozen) if args.frozen else None)
+            try:
+                evaluate(config, corpus, checked(args.plan), checked(args.index), primitive, main_id,
+                         tokenizer, encoder, args.output, phase=args.phase, smoke=args.smoke,
+                         stop_after=args.stop_after, graph_seal=checked(args.graph_seal) if args.graph_seal else None,
+                         features=feature_data, frozen=checked(args.frozen) if args.frozen else None)
+            except InterruptedError as exc:
+                print(exc, file=sys.stderr)
+                return 75
     elif args.command == "freeze":
         from .runner import freeze
         freeze(args.calibration, args.output)

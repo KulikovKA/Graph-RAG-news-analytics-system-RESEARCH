@@ -136,7 +136,7 @@ def assemble(inputs, catalog, memberships, catalog_sha256, *, parent=None, froze
                 generation=catalog["generation"], catalog_sha256=catalog_sha256)
 
 
-def saved_payload(folder, expected=None, *, catalog_check=None):
+def saved_payload(folder, expected=None, *, catalog_check=None, catalog_loader=None):
     checksum = sha(folder / "payload.json")
     if expected is not None and checksum != expected["payload_sha256"]:
         raise ValueError("Graph payload checksum differs from CURRENT")
@@ -146,7 +146,8 @@ def saved_payload(folder, expected=None, *, catalog_check=None):
             or expected is not None and payload["generation"] != expected["generation"]):
         raise ValueError("Graph payload and file catalog are inconsistent")
     corpus500 = payload["anchor"].startswith("corpus500_")
-    catalog = load_catalog(catalog_path) if corpus500 and catalog_check is None else load_checked(catalog_path)
+    loader = catalog_loader or (load_catalog if corpus500 and catalog_check is None else load_checked)
+    catalog = loader(catalog_path)
     anchor = payload["nodes"][payload["anchor"]]["properties"]
     if (catalog["generation"] != payload["generation"] or anchor["scv2_generation"] != payload["generation"]
             or anchor["scv2_catalog_sha256"] != payload["catalog_sha256"]
