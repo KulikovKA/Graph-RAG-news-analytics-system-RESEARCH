@@ -1,0 +1,46 @@
+{
+  "accepted": 174,
+  "audit_rows": 225,
+  "baseline_sha256": "39edd75b34df754fa50bbb0b483d30eef2c99189e5abb17e149f5aadf53f2289",
+  "corpus_sha256": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+  "counts": {
+    "multi_hop_abstract": 59,
+    "multi_hop_specific": 55,
+    "single_hop_specific": 60
+  },
+  "external_llm_requests": 0,
+  "full_local_export_sha256": "a9a955cb45600c238c80e80381da532ab077394ba82ab39eaafc7b9839dbd8f1",
+  "n_exact_quotes": 288,
+  "n_sources": 136,
+  "pending_not_published": 9,
+  "previous_publication_sha256": "1ed4e3c1c915f412957857e04b331253a45043b03caecdfa4f589a0ba271b309",
+  "previous_publication_size": 105,
+  "questions_sha256": "5f898c4a335945fbc1174478a011dca1462113a0cac7efdd71adcf71a9ada709",
+  "rejected": 30,
+  "retrieval_run": false,
+  "reviewed": 204,
+  "schema": "corpus200-hop-pilot-1",
+  "status": "partial",
+  "step_count": {
+    "1": 60,
+    "2": 114
+  },
+  "tooling": [
+    {
+      "author": "Codex",
+      "baseline_sha256": "39edd75b34df754fa50bbb0b483d30eef2c99189e5abb17e149f5aadf53f2289",
+      "code_commit": "25638144b572e739e191258b1606aace45a2fffc",
+      "config_sha256": "c0de2a2e288058e01a626bbd898c835f699e828e52b1d23f04ba88ba5370c9da",
+      "corpus_sha256": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+      "embedding_revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+      "external_llm_requests": 0,
+      "quotas": {
+        "multi_hop_abstract": 120,
+        "multi_hop_specific": 120,
+        "single_hop_specific": 60
+      },
+      "schema": "corpus200-hop-extension-1",
+      "script_sha256": "3a398665d3b3fc4d3e08f16ba594c2e391cbc5f15afaed294083f0c9fd3e5e29"
+    }
+  ]
+}
