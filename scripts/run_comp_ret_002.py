@@ -9,6 +9,7 @@ from hashlib import sha256
 from importlib.metadata import version
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import random
@@ -24,6 +25,29 @@ QUESTIONS_SHA = "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d
 METHODS = ("bm25", "dense", "hybrid", "graph", "hybrid_graph")
 COUNTS = {"single_hop_specific": 60, "multi_hop_specific": 120, "multi_hop_abstract": 120}
 SEED = 20261203
+# SHA раннера из опубликованного коммита 4a37a62.
+PREVIOUS_RUNNER_SHA256 = "e2bdefcea9e2292ce9fbe3538aeb0f9a7caac02ff3b15cdf23e8c62a7a73d8de"
+
+
+def resume_manifest(saved, current):
+    previous = dict(current, code={**current["code"], "run_comp_ret_002.py": PREVIOUS_RUNNER_SHA256})
+    if saved != current and saved != previous:
+        raise ValueError("Checkpoint относится к другим данным, настройкам, коду или режиму")
+    return saved
+
+
+@contextmanager
+def quiet_empty_context_warning():
+    logger = logging.getLogger("ragas.metrics._context_precision")
+
+    def keep(record):
+        return record.getMessage() != "No retrieved context IDs provided, cannot calculate precision."
+
+    logger.addFilter(keep)
+    try:
+        yield
+    finally:
+        logger.removeFilter(keep)
 
 
 def block_external_network():
@@ -205,10 +229,9 @@ def watch_memory(limit, output):
     from cgraph.comparison.storage import checked, save
 
     process = psutil.Process()
-    stop, exceeded = Event(), Event()
+    stop = Event()
     sample_lock = Lock()
     peaks = {"run": 0}
-    available_min = [psutil.virtual_memory().available]
     phase = ["preflight"]
     path = output / "memory.json"
 
@@ -216,23 +239,22 @@ def watch_memory(limit, output):
         with sample_lock:
             info = process.memory_info()
             peak = getattr(info, "peak_wset", info.rss)
-            available_min[0] = min(available_min[0], psutil.virtual_memory().available)
             peaks["run"] = max(peaks["run"], peak)
             key = phase[0]
             peaks[key] = max(peaks.get(key, 0), info.rss)
-            if peak > limit or available_min[0] < 1024**3:
-                exceeded.set()
+            return peaks["run"]
 
     def monitor():
         while not stop.wait(0.05):
             sample()
 
     def check():
-        sample()
-        if exceeded.is_set():
-            raise MemoryError(f"Предел памяти: пиковый RSS {peaks['run'] / 1024**3:.2f} ГиБ "
-                              f"при лимите {limit / 1024**3:.2f}, доступно минимум "
-                              f"{available_min[0] / 1024**3:.2f} ГиБ при пороге 1 ГиБ")
+        peak = sample()
+        available = psutil.virtual_memory().available
+        if peak > limit or available < 1024**3:
+            raise MemoryError(f"Предел памяти: пиковый RSS {peak / 1024**3:.2f} ГиБ "
+                              f"при лимите {limit / 1024**3:.2f}, доступно сейчас "
+                              f"{available / 1024**3:.2f} ГиБ при пороге 1 ГиБ")
 
     worker = Thread(target=monitor, daemon=True)
     sample()
@@ -281,9 +303,9 @@ def run(args, blocked):
         check_memory()
         (manifest, dataset, documents, corpus, graph_seal, tokenizer,
          baseline, primitives, mlflow) = preflight(args)
+        runner_sha256 = manifest["code"]["run_comp_ret_002.py"]
         if args.resume:
-            if checked(path) != manifest:
-                raise ValueError("Checkpoint относится к другим данным, настройкам, коду или режиму")
+            manifest = resume_manifest(checked(path), manifest)
         else:
             if path.exists():
                 raise ValueError("Запуск уже существует")
@@ -327,7 +349,7 @@ def run(args, blocked):
             scores = asyncio.run(evaluate_views(ranked, packed, gold))
             return dict(method=method, question_id=gold["question_id"], manifest_sha256=manifest_sha,
                         diagnostics=diagnostics, ranking=ranked, contexts=packed, views=scores,
-                        latency_seconds=elapsed, workers=args.workers)
+                        latency_seconds=elapsed, workers=args.workers, execution_runner_sha256=runner_sha256)
 
         completed, new = {}, 0
         pending_by_method = {method: [] for method in METHODS}
@@ -409,7 +431,8 @@ def main(argv=None):
     print("ПРЕДУПРЕЖДЕНИЕ: ЛОКАЛЬНЫЙ ПРОГОН ЗАГРУЖАЕТ ГРАФ CORPUS200 И МОДЕЛИ В ПАМЯТЬ.",
           file=sys.stderr, flush=True)
     try:
-        return run(args, blocked)
+        with quiet_empty_context_warning():
+            return run(args, blocked)
     except KeyboardInterrupt:
         print("Прервано. Для продолжения укажите --resume с тем же --output.", file=sys.stderr)
         return 130

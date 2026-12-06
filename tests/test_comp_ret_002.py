@@ -1,9 +1,11 @@
 import asyncio
+import logging
 import math
 import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -43,6 +45,58 @@ def test_document_metrics(modules):
     assert (result["hit_rate"], result["all_required"]) == (1, 1)
     assert metrics.document_scores(["x", "a", "b"], gold, 1)["all_required"] == 0
     assert metrics.document_scores([], gold, 5)["f1"] == 0
+
+
+def test_memory_recovery_does_not_clear_peak_rss_limit(modules, monkeypatch, tmp_path):
+    import psutil
+
+    _, _, runner = modules
+    gib = 1024**3
+    available = SimpleNamespace(available=int(0.82 * gib))
+    process = SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=gib))
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: available)
+    monkeypatch.setattr(psutil, "Process", lambda: process)
+
+    with runner.watch_memory(12 * gib, tmp_path) as (_, check, _):
+        with pytest.raises(MemoryError):
+            check()
+        available.available = 2 * gib
+        check()
+        process.memory_info = lambda: SimpleNamespace(rss=13 * gib)
+        with pytest.raises(MemoryError):
+            check()
+        process.memory_info = lambda: SimpleNamespace(rss=gib)
+        with pytest.raises(MemoryError):
+            check()
+
+
+def test_resume_accepts_only_the_published_previous_runner(modules):
+    _, _, runner = modules
+    saved_code = {"run_comp_ret_002.py": runner.PREVIOUS_RUNNER_SHA256,
+                  "comp_ret_002_metrics.py": "metrics", "comp_ret_002_report.py": "report"}
+    saved = dict(schema="comp-ret-002-v1", code=saved_code, graph_sha256="graph")
+    current = dict(saved, code=dict(saved_code, **{"run_comp_ret_002.py": "current"}))
+    assert runner.resume_manifest(saved, current) is saved
+    assert runner.resume_manifest(current, current) is current
+    for changed in (
+        dict(saved, graph_sha256="different"),
+        dict(saved, code=dict(saved_code, **{"comp_ret_002_metrics.py": "different"})),
+        dict(saved, code=dict(saved_code, **{"run_comp_ret_002.py": "unknown"})),
+    ):
+        with pytest.raises(ValueError, match="Checkpoint"):
+            runner.resume_manifest(changed, current)
+
+
+def test_only_empty_context_warning_is_hidden(modules, caplog):
+    metrics, _, runner = modules
+    gold = dict(document_ids=["a"], evidence_provenance=[{"quote": "reference"}])
+    logger = logging.getLogger("ragas.metrics._context_precision")
+    with runner.quiet_empty_context_warning():
+        scores, unavailable = asyncio.run(metrics.RagasScorers().score([], gold))
+        logger.warning("Other context precision warning")
+    assert scores["id_based_context_precision"] is None
+    assert "id_based_context_precision" in unavailable
+    assert caplog.messages == ["Other context precision warning"]
 
 
 def test_evidence_unicode_full_containment_and_step_order(modules):
