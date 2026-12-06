@@ -1,0 +1,46 @@
+{
+  "checkpoint_count": 1500,
+  "csv_source_sha256": {
+    "aggregate.csv": "2b78b09ce9ca2663a1cf958657831a3c04ab8304ec964e60ee9593e7b51edcd8",
+    "paired_bootstrap.csv": "66a2b9fce1cca1bd28c1649d5d68d8ae8b27b15f5e5573ee08df0cb07d3fa63f",
+    "per_question.csv": "a322e5db6107e15086eb0f7087b7216b44fe15d61f2310415dc2a796a7fd49c6",
+    "performance.csv": "299b43964d2b377b969bb6dc83a418c4364431aa42848dc8168db7429baa2725"
+  },
+  "evaluation_views": 13500,
+  "files_sha256": {
+    "aggregate.csv": "c27ca27e184b636fc83b7d3b48c0ee3f83e3a14c7e1052bfb35eb445aba3936a",
+    "all_required_evidence.png": "4135034b70f90496a3e6b7e6e89ab1688ada96f07cac642a775efb4709e5cba0",
+    "complete.json": "b1203cf6a0558c5c7f0b671733b68efa2023a5f5950cbaf1db7dfc97fcdaee38",
+    "evidence_recall.png": "6924b199669a9e1c6273e023e77e932a3fc83f0ffb0079190e3799b4923af761",
+    "manifest.json": "8a3a42d48b47d7755839a61f502f8fdc7a37f1fc7ba21dbca275e7bfc23c7ede",
+    "memory.json": "cb3a1723a08718f457e74cc5b331bc56d4191e1158d6c7865e2c14a66b140899",
+    "ndcg.png": "3284bfaab6fed17aef1a79fe53cf12b4b4f17c382d237f50c7bff9f6a31f0af9",
+    "paired_bootstrap.csv": "e11849d58d13dd964a97ec959cba2616690416818c12f837d36128d7d374170c",
+    "per_question.csv": "4ca8cd8735c29ca96fa24f37321c4d0efb0cc7dd67c0e333d3c7af387851fc49",
+    "per_question.json": "6ea5372bdd6be5cf94b24d50cc613db5f33b9ec6b8e94db87abd7cf2dd12f0de",
+    "performance.csv": "53006b011bf3a716549f7e14ca1de7088dee387089420cf989fb3581b5e4d4ab",
+    "summary.json": "87c2c1accf700c7b4b00be8337b758ebc9a12a244f93d28f2b247d51c9b70e2b"
+  },
+  "local_e2e_export": {
+    "rows": 6000,
+    "sha256": "871009f894595f5bbb42fc3256406b1b27b755749ded2d19e3540e9fcaeae0f4"
+  },
+  "mlflow_run_id": "4329fe1235eb4272a3d73f272fa07618",
+  "run_manifest_sha256": "bc325681be13b00504376b49f343e1e3595000def342fe8c95d47c42475630cc",
+  "runner_revisions": [
+    {
+      "checkpoints": 900,
+      "commit": "4a37a62dd204be8168cb233574f8db1a3243c5d0",
+      "runner_sha256": "e2bdefcea9e2292ce9fbe3538aeb0f9a7caac02ff3b15cdf23e8c62a7a73d8de"
+    },
+    {
+      "checkpoints": 600,
+      "commit": "5a07b0a74058466869dbbc62b6209141801f447f",
+      "runner_sha256": "3cffec94148dca63839a1724373cd0436f7f11ebb5a8e0ac7fcc71a4c9ce53f8"
+    }
+  ],
+  "undefined_ragas_scores": {
+    "id_based_context_precision": 18,
+    "non_llm_context_recall": 18
+  }
+}
