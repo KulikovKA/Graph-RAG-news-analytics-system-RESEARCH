@@ -19,7 +19,7 @@ from .report import load_completed
 
 BRANCH = "research/ragas-testset-v3"
 REPORT_FILES = ("README.md", "configuration.json", "manifest.json", "complete.json", "summary.csv", "summary.json",
-                "per_question_metrics.csv", "diagnostics.csv", "limit_frequencies.csv", "pareto.csv",
+                "per_question_metrics.csv", "diagnostics.csv", "limit_frequencies.csv",
                 "pareto_latency_seconds.csv", "pareto_tokens.csv", "timings.json", "interactions.csv", "interactions.json")
 SUMMARY_FILES = ("README.md", "summary.csv", "summary.json", "interactions.csv", "maxima.csv",
                  "pareto.csv", "pareto_latency_seconds.csv", "pareto_tokens.csv")

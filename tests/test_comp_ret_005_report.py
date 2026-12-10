@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from calibration import ofat_report as base
 from calibration.interactions import report
 from calibration.interactions.plan import SOURCE
+from calibration.interactions.publication import REPORT_FILES, SUMMARY_FILES
 from calibration.ofat_plan import digest
 
 
@@ -86,6 +87,7 @@ def test_export_and_verified_summary(tmp_path, monkeypatch):
     seal(folder / "configuration.json", config)
     seal(folder / "complete.json", {"signature": digest(manifest), "question_configurations": 12,
                                     "summary_sha256": sha256((folder / "summary.json").read_bytes()).hexdigest()})
+    assert set(REPORT_FILES) <= {path.name for path in folder.iterdir()}
     assert report.load_completed(folder, "EXP-13")["experiment"] == "EXP-13"
     summary = report.build_summary(tmp_path)
     assert len(summary["experiments"]) == 1
@@ -96,6 +98,7 @@ def test_export_and_verified_summary(tmp_path, monkeypatch):
                                           "cached_question_profiles": 4, "unknown_question_profiles": 4}
     assert len(summary["maxima"]) == 1
     assert (tmp_path / "summary/pareto.csv").is_file()
+    assert set(SUMMARY_FILES) <= {path.name for path in (tmp_path / "summary").iterdir()}
     assert "../exp_13_paths_budget/README.md" in (tmp_path / "summary/README.md").read_text(encoding="utf-8")
     with (folder / "summary.json").open("a", encoding="utf-8") as stream:
         stream.write(" ")
