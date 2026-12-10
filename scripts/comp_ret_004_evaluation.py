@@ -12,7 +12,7 @@ import tempfile
 
 import numpy as np
 
-from comp_ret_004_grid import CATEGORIES, CUTS, GRAPH_FIELDS
+from comp_ret_004_grid import CATEGORIES, GRAPH_FIELDS
 
 
 QUALITY = (
@@ -127,11 +127,11 @@ class QuestionEvaluator:
             value.get(phase, 0) for phase in ("retrieval_seconds", "reranking_seconds", "rrf_seconds", "packing_seconds"))
         return value, unavailable, context
 
-    async def rank_views(self, ranked, keys, outputs):
-        prefix = np.full((len(CUTS), len(PREFIX)), np.nan)
+    async def rank_views(self, ranked, keys, outputs, cutoffs):
+        prefix = np.full((len(cutoffs), len(PREFIX)), np.nan)
         packed = np.empty((len(outputs), len(PACKING)))
         largest_top = max(top for top, _ in outputs)
-        for i, cut in enumerate(CUTS):
+        for i, cut in enumerate(cutoffs):
             if cut > largest_top:
                 break
             scores, _ = await self.score(ranked[:cut], keys[:cut], cut)
@@ -156,7 +156,7 @@ async def evaluate_question(block, runtime, state, gold, resource_check):
     resource_check()
     graph = graph_input(state, block.graph)
     packed = np.full((block.size, len(PACKED)), np.nan)
-    prefix = np.full((block.ranking_count, len(CUTS), len(PREFIX)), np.nan)
+    prefix = np.full((block.ranking_count, len(block.cutoffs), len(PREFIX)), np.nan)
     plan = block.rankings[:block.ranking_count]
     equivalent = OrderedDict()
     trial = rank_index = 0
@@ -171,7 +171,7 @@ async def evaluate_question(block, runtime, state, gold, resource_check):
                 keys = evaluator.rank_keys(ranked)
                 signature = keys, outputs
                 if signature not in equivalent:
-                    value = await evaluator.rank_views(ranked, keys, outputs)
+                    value = await evaluator.rank_views(ranked, keys, outputs, block.cutoffs)
                     memo(equivalent, signature, lambda: value, maximum=384)
                 views, prefix[rank_index] = equivalent[signature]
                 equivalent.move_to_end(signature)
@@ -196,7 +196,7 @@ def _partition(gold):
 class Accumulator:
     def __init__(self, block, count):
         pack_shape = (len(GROUPS), block.size, len(PACKED))
-        prefix_shape = (len(GROUPS), block.ranking_count, len(CUTS), len(PREFIX))
+        prefix_shape = (len(GROUPS), block.ranking_count, len(block.cutoffs), len(PREFIX))
         self.sums = np.zeros(pack_shape)
         self.counts = np.zeros(pack_shape, dtype=np.uint16)
         self.prefix_sums = np.zeros(prefix_shape)

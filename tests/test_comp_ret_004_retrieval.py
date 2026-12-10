@@ -96,7 +96,7 @@ def test_fusion_matches_pinned_main_for_batch():
     streams = [[{"document_id": doc, "id": doc + str(channel)} for doc in order]
                for channel, order in enumerate((["z", "a", "x"], ["x", "a"], ["a", "z"]))]
     configs = [(k, (weight, 1.0, graph)) for k in (10, 30, 60, 100)
-               for weight in (0.5, 1.25, 2.5) for graph in (0.1, 0.7, 2.0)]
+               for weight in (0.5, 1.0, 1.25, 2.0, 2.5) for graph in (0.1, 0.25, 0.5, 0.7, 1.0, 2.0)]
     output = fuse_batch(streams, configs)
     for (k, weights), actual in zip(configs, output, strict=True):
         expected = module.fuse_ranked_ids([[row["document_id"] for row in stream] for stream in streams],

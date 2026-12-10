@@ -4,12 +4,14 @@ import argparse
 import asyncio
 from contextlib import ExitStack, closing
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 import json
 import math
 import os
 import shutil
+import subprocess
 import sys
 
 import comp_ret_004_grid as grid
@@ -17,17 +19,20 @@ import run_comp_ret_002 as base
 
 
 PUBLISHED = "815b9966a9bb721b94a9f83f2a030fda347d715b"
+LEGACY_FULL = "1c6bc0c8058a4bdc310cf4ae9e9b093d1d721289"
 GIB = 1024**3
 
 
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--mode", choices=("full", "staged"), default="full")
+    cli.add_argument("--grid", choices=tuple(grid.GRIDS), default="full",
+                     help="Набор значений параметров (по умолчанию full)")
     special = cli.add_mutually_exclusive_group()
     special.add_argument("--dry-run", action="store_true", help="Посчитать план без моделей и создания output")
     special.add_argument("--estimate", action="store_true", help="Измерить скорость на 9 вопросах и оценить полный план")
     special.add_argument("--smoke", action="store_true", help="Ограниченный прогон на 9 вопросах")
-    cli.add_argument("--confirm-full", action="store_true", help="Явно разрешить вычисление полной сетки")
+    cli.add_argument("--confirm-full", action="store_true", help="Разрешить полный перебор выбранной сетки")
     cli.add_argument("--questions", choices=(9, 90, 300), type=int,
                      help="Число вопросов. По умолчанию 300 для full и 90 для staged")
     cli.add_argument("--architecture", choices=("all", *grid.ARCHITECTURES), action="append",
@@ -59,7 +64,7 @@ def options(argv):
     if args.mode == "full" and not any((args.dry_run, args.estimate, args.smoke, args.confirm_full)):
         cli.error("--mode full требует --confirm-full")
     if args.estimate and (args.mode != "full" or args.resume or args.stop_after):
-        cli.error("--estimate использует отдельный output и прогнозирует полную сетку")
+        cli.error("--estimate использует отдельный output и прогнозирует полный перебор выбранной сетки")
     if args.smoke and args.questions not in (None, 9):
         cli.error("--smoke требует --questions 9")
     args.questions = args.questions or (9 if args.smoke else 300 if args.mode == "full" else 90)
@@ -70,6 +75,8 @@ def options(argv):
     methods = args.architecture or ["all"]
     args.architectures = tuple(method for method in grid.ARCHITECTURES if "all" in methods or method in methods)
     name = "smoke" if args.smoke else "estimate" if args.estimate else args.mode
+    if args.grid != "full":
+        name = f"{args.grid}-{name}"
     args.output = (args.output or base.ROOT / "artifacts/comparison" / f"COMP-RET-004-{name}").resolve()
     args.calibration_dir = (args.calibration_dir or args.comparison_root /
         "artifacts/comparison/COMP-RET-001-Corpus200-live-audit").resolve()
@@ -87,13 +94,14 @@ def stage_names(args):
 
 
 def planned_blocks(args, representative=False):
+    spec = grid.GRIDS[args.grid]
     if representative:
-        blocks = grid.representative_blocks(args.architectures, smoke=args.smoke)
+        blocks = grid.representative_blocks(args.architectures, spec, smoke=args.smoke)
     elif args.mode == "full":
-        blocks = grid.full_blocks(args.architectures)
+        blocks = grid.full_blocks(args.architectures, spec)
     else:
         blocks = (block for method in args.architectures for phase in stage_names(args)
-                  for block in grid.staged_blocks(method, phase, grid.control_profile(method)))
+                  for block in grid.staged_blocks(method, phase, grid.control_profile(method), spec))
     return grid.cap_blocks(blocks, args.max_trials)
 
 
@@ -101,11 +109,10 @@ def describe(args, *, representative=False):
     questions = 9 if representative else args.questions
     result = grid.schedule_counts(planned_blocks(args, representative), questions)
     result["question_category_quotas"] = dict(zip(grid.CATEGORIES, grid.QUOTAS[questions], strict=True))
-    result["grid_axes"] = dict(zip(grid.GRAPH_FIELDS, (*grid.LINK_GRID, *grid.BFS_GRID), strict=True)) | {
-        "paths": grid.PATHS, "top_k": grid.TOP, "context_budget": grid.BUDGET, "rrf_k": grid.RRF_K,
-        "bm25_weight": grid.BM25_WEIGHTS, "graph_weight": grid.GRAPH_WEIGHTS,
-        "dense_weight": 1.0, "gliner_threshold": 0.15,
-    }
+    spec = grid.GRIDS[args.grid]
+    result["grid"] = args.grid
+    result["grid_axes"] = spec.axes()
+    result["unbudgeted_cutoffs"] = spec.cutoffs
     result["count_semantics"] = (
         "Ключи расписания до проверки совпадений выдачи. Число различных наборов seeds, "
         "путей, окон и вызовов официальных метрик после дедупликации зависит от данных. "
@@ -165,7 +172,7 @@ def best_key(row):
             row["block"], row["index"])
 
 
-def assess(args, runtime, states, dataset, guard, plan):
+def assess(args, runtime, states, dataset, guard, plan, *, legacy_templates=False):
     from cgraph.comparison.storage import checked, save
     from comp_ret_004_evaluation import evaluate_block
     from tqdm import tqdm
@@ -174,11 +181,14 @@ def assess(args, runtime, states, dataset, guard, plan):
     done = trials = 0
     stopped = False
     total = plan["question_configurations"]
+    spec = grid.GRIDS[args.grid]
 
     @lru_cache(maxsize=32)
-    def shared_plan(rankings, outputs):
-        payload = json.loads(json.dumps(dict(
-            rankings=[(r.method, r.paths, r.fusion) for r in rankings], outputs=outputs)))
+    def shared_plan(rankings, outputs, cutoffs):
+        payload = dict(rankings=[(r.method, r.paths, r.fusion) for r in rankings], outputs=outputs)
+        if not legacy_templates:
+            payload["cutoffs"] = cutoffs
+        payload = json.loads(json.dumps(payload))
         key = digest(payload)
         path = args.output / "plans" / f"{key}.json"
         if path.exists():
@@ -194,7 +204,7 @@ def assess(args, runtime, states, dataset, guard, plan):
             directory = args.output / "blocks" / block.key
             descriptor = directory / "plan.json"
             profile = dict(key=block.key, graph=list(block.graph) if block.graph else None,
-                           template=shared_plan(block.rankings, block.outputs), size=block.size)
+                           template=shared_plan(block.rankings, block.outputs, block.cutoffs), size=block.size)
             if descriptor.exists() and checked(descriptor) != profile:
                 raise ValueError(f"План checkpoint изменился: {block.key}")
             if not descriptor.exists():
@@ -230,7 +240,7 @@ def assess(args, runtime, states, dataset, guard, plan):
                 for phase in stage_names(args):
                     left = args.max_trials - trials if args.max_trials else None
                     winner = None
-                    for block in grid.cap_blocks(grid.staged_blocks(method, phase, anchor), left):
+                    for block in grid.cap_blocks(grid.staged_blocks(method, phase, anchor, spec), left):
                         row = finish(block)[method]
                         if winner is None or best_key(row) < best_key(winner):
                             winner = row
@@ -300,9 +310,11 @@ def estimate_result(args, runtime, plan, measured, setup, elapsed, warmup, memor
         args.questions / 9)
     from comp_ret_004_evaluation import GROUPS, PACKED, PREFIX
 
-    largest = max((block.size for block in planned_blocks(args)), default=0)
-    per_trial = 10 * len(GROUPS) * (len(PACKED) + len(PREFIX)) + 8 * args.questions
-    graph_block_bytes = largest * (2 * per_trial + 8 * args.workers * (len(PACKED) + len(PREFIX)))
+    graph_block_bytes = max((
+        (block.size * len(PACKED) + block.ranking_count * len(block.cutoffs) * len(PREFIX))
+        * (20 * len(GROUPS) + 8 * args.workers) + 16 * args.questions * block.size
+        for block in planned_blocks(args)
+    ), default=0)
     return dict(plan=plan, sample=measured, phases=phases, workers=args.workers, setup_seconds=setup,
                 warmup_seconds=warmup, sample_elapsed_seconds=elapsed, measured_worker_capacity=capacity,
                 extrapolated_overhead_seconds=extrapolated_overhead,
@@ -377,9 +389,9 @@ def final_report(args, runtime, states, dataset, best, pareto, trials, guard, ma
                 for i, group in enumerate(GROUPS)
             }
             row["p50_latency_seconds"] = float(data["p50"][trial])
-    save(args.output / "summary.json", dict(best=best, pareto=pareto, logical_configurations=trials,
+    save(args.output / "summary.json", dict(grid=args.grid, best=best, pareto=pareto, logical_configurations=trials,
         questions=len(dataset), memory_bytes=memory(), packed_fields=PACKED, unbudgeted_fields=PREFIX,
-        unbudgeted_cutoffs=grid.CUTS, groups=GROUPS, timings=runtime.timings.snapshot(),
+        unbudgeted_cutoffs=grid.GRIDS[args.grid].cutoffs, groups=GROUPS, timings=runtime.timings.snapshot(),
         aggregates="blocks/<block>/aggregate.npz; sums/counts, prefix_sums/prefix_counts, p50, p95. "
                    "Порядок: ranking-major, output-minor, общий шаблон plans/<template>.json из plan.json.",
         latency="Атрибуция общего времени NER, Linking, BFS, доказательств, rerank, RRF и упаковки. "
@@ -387,6 +399,39 @@ def final_report(args, runtime, states, dataset, best, pareto, trials, guard, ma
                 "Эти значения описывают используемый pipeline калибровки.",
         resource_note="RSS измеряется для всего процесса с общими моделями и очередью воркеров.",
         independent_holdout=False, manifest_sha256=digest(manifest)))
+
+
+def legacy_code_matches(pins, expected_files):
+    if pins.keys() != expected_files.keys():
+        return False
+    for name, checksum in pins.items():
+        # Рабочая копия Windows могла сохранить CRLF до нормализации при commit.
+        try:
+            original = subprocess.check_output(
+                ["git", "-C", str(base.ROOT), "show", f"{LEGACY_FULL}:scripts/{name}"],
+                stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            return False
+        variants = (original, original.replace(b"\n", b"\r\n"))
+        if not any(sha256(data).hexdigest() == checksum for data in variants):
+            return False
+    return True
+
+
+def validate_resume_identity(previous, current):
+    if previous.get("grid", "full") != current["grid"]:
+        raise ValueError("Checkpoint относится к другой сетке (--grid)")
+    if previous == current:
+        return current
+    if "grid" not in previous and previous.get("schema") == "comp-ret-004-v1":
+        old_fields = {key: value for key, value in current.items() if key != "grid"}
+        old_plan = {key: value for key, value in current["plan"].items()
+                    if key not in {"grid", "unbudgeted_cutoffs"}}
+        old_code = previous.get("code", {})
+        old_fields.update(schema="comp-ret-004-v1", plan=old_plan, code=old_code)
+        if previous == old_fields and legacy_code_matches(old_code, current["code"]):
+            return previous
+    raise ValueError("Checkpoint относится к другому плану, настройкам или версии кода")
 
 
 def run(args, plan, blocked):
@@ -408,15 +453,15 @@ def run(args, plan, blocked):
             raise ValueError("Используйте новый output или --resume")
         kind = "estimate" if args.estimate else "smoke" if args.smoke else args.mode
         threads = {"blas": 1, "torch_threads": args.torch_threads, "workers": args.workers}
-        identity = dict(schema="comp-ret-004-v1", stage="COMP-RET-004", seed=grid.SEED, control_commit=PUBLISHED,
+        identity = dict(schema="comp-ret-004-v2", stage="COMP-RET-004", seed=grid.SEED, control_commit=PUBLISHED,
+                        grid=args.grid,
                         run_kind=kind, plan=plan, stages=stage_names(args), methods=args.architectures,
                         requested_questions=args.questions, max_trials=args.max_trials, thread_policy=threads,
                         code={path.name: file_sha(path) for path in sorted(Path(__file__).parent.glob("*comp_ret_004*.py"))})
         identity = json.loads(json.dumps(identity))
         if args.resume:
             previous = checked(manifest_path)["identity"] if manifest_path.exists() else checked(intent_path)
-            if previous != identity:
-                raise ValueError("Checkpoint относится к другой сетке, настройкам или коду")
+            identity = validate_resume_identity(previous, identity)
         else:
             save(intent_path, identity)
         if args.resume and (output / "complete.json").is_file():
@@ -467,7 +512,8 @@ def run(args, plan, blocked):
         phase[0] = "calibration"
         start = perf_counter()
         measured = describe(args, representative=True) if args.estimate or args.smoke else plan
-        best, pareto, trials, stopped = assess(args, runtime, states, dataset, guard, measured)
+        best, pareto, trials, stopped = assess(
+            args, runtime, states, dataset, guard, measured, legacy_templates=identity["schema"] == "comp-ret-004-v1")
         elapsed = perf_counter() - start
         if blocked:
             raise RuntimeError(f"Заблокированы внешние сетевые вызовы: {blocked}")

@@ -14,7 +14,7 @@ import zlib
 
 import numpy as np
 
-from comp_ret_004_grid import LINK_GRID, PATHS
+from comp_ret_004_grid import DENSE_WEIGHT, GLINER_THRESHOLD, MAX_SEEDS, PATH_LIMITS
 
 
 @dataclass(frozen=True)
@@ -243,7 +243,7 @@ class Runtime:
 
             self.graph = GraphReplay(graph_seal, corpus)
             self.graph.configure_linker(self.baseline.encoder, self.tokenizer)
-            self.analyzer = QueryAnalyzer(ThreadConfiguredExtractor(args.gliner), threshold=0.15)
+            self.analyzer = QueryAnalyzer(ThreadConfiguredExtractor(args.gliner), threshold=GLINER_THRESHOLD)
         self.timings = Timings()
         self.cache = DiskCache(args.output / "cache" / "comp_ret_004.sqlite", self.timings)
         self.lock = RLock()
@@ -361,7 +361,7 @@ class QueryState:
         if cosine not in self.mention_ranks:
             # Внутри упоминания top_k отсекает один и тот же стабильный порядок.
             rank_start = perf_counter()
-            ranks = rank_mentions(self.similarities, LinkingPolicy(cosine, 0.5, max(LINK_GRID[1]), None))
+            ranks = rank_mentions(self.similarities, LinkingPolicy(cosine, 0.5, MAX_SEEDS, None))
             rank_seconds = perf_counter() - rank_start
             runtime.timings.add("linking_order", rank_seconds)
             self.mention_ranks[cosine] = ranks, rank_seconds
@@ -418,7 +418,7 @@ class QueryState:
                 runtime.cache.put_many("evidence", compact)
             runtime.timings.add("evidence", evidence_seconds)
             start = perf_counter()
-            ranking = _extended_ranker()(self.query.text, raw, evidence, seeds, policy="C", top_k=max(PATHS))
+            ranking = _extended_ranker()(self.query.text, raw, evidence, seeds, policy="C", top_k=max(PATH_LIMITS))
             rerank_seconds = perf_counter() - start
             runtime.timings.add("rerank", rerank_seconds)
             windows = compact_graph_ranking(ranking["paths"])
@@ -492,7 +492,7 @@ class QueryState:
         else:
             weights = []
             for k, bm25_weight, graph_weight in fusions:
-                weights.append((k, tuple({"bm25": bm25_weight, "dense": 1.0, "graph": graph_weight}[c]
+                weights.append((k, tuple({"bm25": bm25_weight, "dense": DENSE_WEIGHT, "graph": graph_weight}[c]
                                          for c in channels)))
             started = perf_counter()
             results = fuse_batch(streams, weights, top_limit)
@@ -518,7 +518,7 @@ def prefix_sizes(paths):
     vertices, edges = set(), set()
     sizes = {}
     seen = 0
-    for limit in PATHS:
+    for limit in PATH_LIMITS:
         for row in paths[seen:limit]:
             path = row["path"]
             vertices.update(path["node_keys"])
