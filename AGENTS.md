@@ -46,23 +46,22 @@ Preserve frozen contracts/completed runs; use new output directories. Keep Gold 
 - **Strict scope:** perform only explicitly requested work; avoid unnecessary refactoring, optimization, experiments, or architecture changes.
 - Stage 2G.3 Knowledge Graph is complete. Changing existing Neo4j namespaces, data, thresholds, embeddings, or factual relations requires explicit permission.
 - Distinguish factual `RELEX_REL`, conceptual `HAS_SHARED_CONCEPT`, and semantic `SIMILAR_TO`. Never infer factual dependencies from similarity. Preserve provenance.
-- Avoid unnecessary heavy models, inference, training, or research. Default: one heavy model worker; maximum: two across all agents.
+- Use one heavy model worker by default. Allow at most two heavy workers total when justified and authorized, counting all active research runs.
 - Before lengthy operations, display a clear UPPERCASE warning. Use real `tqdm` for lengthy batch processing.
 - Check Git branch/status before editing. Never run `reset --hard` or delete existing artifacts without explicit permission.
 - Commit and push every completed task-related change, including documentation and configuration edits, after necessary checks and without further confirmation, unless the user explicitly prohibits committing or pushing for that task. Do not leave completed changes uncommitted or unpushed. Use the current branch, exclude unrelated changes, and never force-push.
-- Before committing or pushing, verify the current branch and staged diff. Never stage unrelated, untracked, or secret files. In parallel workflows, push only the agent's designated feature branch.
+- Before committing or pushing, verify the current branch and staged diff. Stage only task-related files and exclude secrets.
 - Reuse existing components and minimal dependencies; justify additional frameworks/abstractions.
-- Spawn subagents only when explicitly requested; assign independent files or Git worktrees.
 - Run only necessary tests for affected components; avoid the full heavy pipeline for small changes.
 
-## Multi-Agent Quality Gate
+## Single-Agent Development
 
-After subagents finish, the main orchestrator must independently review their code before committing or pushing.
+- The main agent performs all analysis, planning, implementation, testing, review, and documentation. Creating or using subagents is forbidden. Perform code review within the same agent process.
+- Break complex tasks into sequential stages. Minimize token and context use.
+- Use Graphify for targeted navigation and reuse completed reads, existing components, and tests. Avoid optional refactoring.
 
-- Do not rely solely on subagent summaries or passing synthetic tests.
-- Compare implementation assumptions against actual project schemas, artifacts, and contracts.
-- Check edge cases, error handling, data integrity, and integration between modules.
-- Add regression tests for discovered issues.
-- Fix confirmed defects and rerun relevant tests.
-- Commit and push only after review and validation pass.
-- Do not launch additional reviewer subagents unless explicitly requested.
+## Review
+
+- Personally inspect changes against the project contracts, artifacts, and actual test results.
+- Check edge cases, error handling, data integrity, metric definitions, provenance, and integration.
+- Add regression tests for confirmed defects, rerun affected checks, and publish after verification.

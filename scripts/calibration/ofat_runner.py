@@ -24,6 +24,25 @@ ROOT = base.ROOT
 DEFAULT_OUTPUT = ROOT / "artifacts/comparison/COMP-RET-004-OFAT"
 SOURCE_REVISION = "71508da6bb5618b213f0a28cc324b652aa8191b6"
 SCHEMA = "comp-ret-004-ofat-v1"
+OFAT_RUNNER_V1_HASHES = {
+    "610032a4515b16ebfe56c0fdfa776f1fac2f0787d2ae348772dbb01add9eb515",
+    "ed2b17a3ea89df45ffc7b7ad26cb24a2bedf54215e7d012bcd6d610f9e1d1ff8",
+}
+
+
+def ofat_code(scripts, previous=None):
+    from cgraph.comparison.storage import file_sha
+
+    names = {"__init__.py", "_entry.py", "build_report.py", "ofat_evaluate.py", "ofat_plan.py",
+             "ofat_report.py", "ofat_runner.py", "run_all.py", "validate_profiles.py"}
+    names.update(f"{experiment.directory}.py" for experiment in EXPERIMENTS.values())
+    code = {name: file_sha(scripts / "calibration" / name) for name in sorted(names)}
+    if previous:
+        old_runner = previous.get("ofat_runner.py")
+        # Совместимая версия содержит тот же OFAT-код и прежнюю схему checkpoint.
+        if old_runner in OFAT_RUNNER_V1_HASHES and previous == dict(code, **{"ofat_runner.py": old_runner}):
+            return previous
+    return code
 
 
 def parser(command):
@@ -213,14 +232,14 @@ def ensure_baselines(args, runtime, dataset, pool, meta, shared, guard):
     return out
 
 
-def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_by_id, name, items):
+def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_by_id, name, items, *, extension=None):
     from cgraph.comparison.storage import checked, file_sha, save
     from tqdm import tqdm
     from .ofat_evaluate import QuestionRun
     from .ofat_report import export_report
 
-    folder = job_folder(args.output, name)
-    config = configuration(name, items)
+    folder = job_folder(args.output, name) if extension is None else extension.folder(args.output, name)
+    config = configuration(name, items) if extension is None else extension.configuration(name, items)
     if name == "final_validation":
         config["profiles"].extend(item.record() for item in controls(tuple(config["baselines"])))
     distinct = {item.key: item for item in items}
@@ -235,6 +254,8 @@ def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_
         if not summary.is_file() or checked(folder / "complete.json") != dict(marker, summary_sha256=file_sha(summary)):
             raise ValueError(f"Несовместимый или неполный отчёт: {folder}")
         tqdm.write(f"{name}: checkpoint завершён")
+        if extension is not None:
+            extension.advance(marker["question_configurations"])
         return
 
     rows, pending = [], []
@@ -247,7 +268,8 @@ def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_
             pending.append((gold, path))
 
     async def work(gold):
-        engine = QuestionRun(runtime, gold, shared["metric_version"])
+        engine_type = QuestionRun if extension is None else extension.engine
+        engine = engine_type(runtime, gold, shared["metric_version"])
         output = []
         for key, item in distinct.items():
             guard()
@@ -255,17 +277,28 @@ def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_
                 row = controls_by_id[item.method, gold["question_id"]]
             else:
                 row = await engine.evaluate(item)
+            if extension is not None:
+                row = await engine.diagnostics(name, item, row)
             output.append(row)
         return output
 
     runtime.timings.reset()
     begin = perf_counter()
     with tqdm(total=marker["question_configurations"], initial=len(rows), desc=name, unit="вопрос×профиль") as bar:
+        if extension is not None:
+            extension.advance(len(rows))
+
         def collect(entry, result):
             gold, path = entry
             save(path, dict(question_id=gold["question_id"], signature=signature, rows=result))
             rows.extend(result)
             bar.update(len(result))
+            if extension is not None:
+                extension.advance(len(result))
+                done = len(rows) // len(distinct)
+                bar.set_postfix(questions_done=done, questions_left=len(dataset) - done,
+                                profiles_left=len(distinct) if done < len(dataset) else 0,
+                                pairs_left=marker["question_configurations"] - len(rows), refresh=False)
 
         run_questions(pool, pending, args.workers, lambda entry: asyncio.run(work(entry[0])), collect, guard)
     if len(rows) != marker["question_configurations"]:
@@ -275,7 +308,10 @@ def run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_
     timings = dict(pipeline_wall_seconds=elapsed, computed_questions=len(pending),
                    peak_rss_bytes=peaks.get(name, peaks["run"]), process_peak_rss_bytes=peaks["run"],
                    phases=runtime.timings.snapshot(), workers=args.workers)
-    export_report(folder, config, rows, meta, timings)
+    if extension is None:
+        export_report(folder, config, rows, meta, timings)
+    else:
+        extension.report(folder, config, rows, meta, timings)
     guard()
     save(folder / "complete.json", dict(marker, summary_sha256=file_sha(summary)))
 
@@ -319,9 +355,9 @@ def estimate(args, jobs, counts, runtime, pool, shared, guard, memory, setup):
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
-def execute(args, command, jobs, counts, blocked):
+def execute(args, command, jobs, counts, blocked, *, extension=None):
     import torch
-    from cgraph.comparison.storage import file_sha
+    from cgraph.comparison.storage import checked, file_sha
     from comp_ret_004_retrieval import open_runtime
     from filelock import FileLock
 
@@ -332,15 +368,17 @@ def execute(args, command, jobs, counts, blocked):
     with ExitStack() as stack:
         stack.enter_context(FileLock(str(args.output / ".lock"), timeout=0))
         stack.enter_context(FileLock(str(args.cache_dir / ".ofat-cache.lock"), timeout=0))
-        if args.resume and not (args.output / "manifest.json").is_file():
+        manifest_path = args.output / "manifest.json"
+        if args.resume and not manifest_path.is_file():
             raise ValueError("--resume требует существующий манифест OFAT")
-        if not (args.output / "manifest.json").is_file() and any(
+        if not manifest_path.is_file() and any(
                 not args.cache_dir.is_relative_to(child) and child != args.output / ".lock"
                 for child in args.output.iterdir()):
             raise ValueError("Используйте новый output для OFAT")
         if not (args.resume or args.estimate):
-            pending = [name for name in jobs if (job_folder(args.output, name) / "manifest.json").is_file()
-                       and not (job_folder(args.output, name) / "complete.json").is_file()]
+            folder_for = job_folder if extension is None else extension.folder
+            pending = [name for name in jobs if (folder_for(args.output, name) / "manifest.json").is_file()
+                       and not (folder_for(args.output, name) / "complete.json").is_file()]
             if pending:
                 raise ValueError(f"Для продолжения экспериментов {', '.join(pending)} укажите --resume")
         phase, check, memory = stack.enter_context(base.watch_memory(int(args.max_rss_gib * GIB), args.output))
@@ -367,11 +405,17 @@ def execute(args, command, jobs, counts, blocked):
         )})
         shared = dict(schema=SCHEMA, source_revision=SOURCE_REVISION, provenance=runtime.provenance,
                       retrieval_version=runtime.cache_identity, metric_version=metric_version,
-                      calibration_code={path.name: file_sha(path) for path in sorted((scripts / "calibration").glob("*.py"))},
                       seed=SEED, questions=300, independent_holdout=False, cache=str(args.cache_dir),
                       resources=dict(torch_threads=args.torch_threads, blas_threads=1, workers=args.workers))
-        write_once(args.output / "manifest.json", shared)
+        if extension is None:
+            previous = checked(manifest_path).get("calibration_code") if manifest_path.is_file() else None
+            shared["calibration_code"] = ofat_code(scripts, previous)
+        else:
+            shared = extension.manifest(shared)
+        write_once(manifest_path, shared)
         pool = stack.enter_context(ThreadPoolExecutor(max_workers=args.workers))
+        if extension is not None:
+            extension.prepare(stack, runtime, dataset, shared)
         if args.estimate:
             phase[0] = "estimate"
             estimate(args, jobs, counts, runtime, pool, shared, guard, memory, setup)
@@ -380,8 +424,11 @@ def execute(args, command, jobs, counts, blocked):
             controls_by_id = ensure_baselines(args, runtime, dataset, pool, meta, shared, guard)
             for name, items in jobs.items():
                 phase[0] = name
-                run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_by_id, name, items)
-            if command == "all":
+                run_job(args, runtime, dataset, pool, meta, shared, guard, memory, controls_by_id, name, items,
+                        extension=extension)
+            if extension is not None:
+                extension.finish(args.output)
+            elif command == "all":
                 from .ofat_report import build_summary
                 build_summary(args.output)
         if blocked:
