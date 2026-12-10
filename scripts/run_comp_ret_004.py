@@ -173,7 +173,7 @@ def best_key(row):
 
 
 def assess(args, runtime, states, dataset, guard, plan, *, legacy_templates=False):
-    from cgraph.comparison.storage import checked, save
+    from cgraph.comparison.storage import checked, digest, save
     from comp_ret_004_evaluation import evaluate_block
     from tqdm import tqdm
 

@@ -1,8 +1,10 @@
 from hashlib import sha256
 from itertools import islice, product
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import comp_ret_004_grid as grid
 from comp_ret_004_evaluation import Accumulator, LATENCY, PACKED, PREFIX, atomic_npz, window_key
 from comp_ret_004_retrieval import ResearchLimits, prefix_sizes
-from run_comp_ret_004 import planned_blocks, validate_resume_identity
+from run_comp_ret_004 import assess, planned_blocks, validate_resume_identity
 
 
 def test_full_grid_cardinality_and_conditional_parameters():
@@ -123,6 +125,36 @@ def test_full_legacy_checkpoint_keeps_verified_identity(monkeypatch):
         validate_resume_identity(previous | {"code": {name: "unknown"}}, current)
     with pytest.raises(ValueError, match="--grid"):
         validate_resume_identity(previous, current | {"grid": "reduced"})
+
+
+def test_assess_writes_content_addressed_shared_plan(tmp_path, monkeypatch):
+    def digest(payload):
+        return sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+    def save(path, payload):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    def checked(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    monkeypatch.setitem(sys.modules, "cgraph.comparison.storage",
+                        SimpleNamespace(digest=digest, save=save, checked=checked))
+    block = grid.Block("synthetic", None, (grid.Ranking("hybrid", None, (30, 1.0, None)),),
+                       ((20, 4096),), cutoffs=grid.REDUCED.cutoffs)
+    monkeypatch.setattr("run_comp_ret_004.planned_blocks", lambda args, representative: (block,))
+    evaluate_block = Mock()
+    monkeypatch.setattr("comp_ret_004_evaluation.evaluate_block", evaluate_block)
+    args = SimpleNamespace(output=tmp_path, grid="reduced", mode="full", estimate=True,
+                           smoke=False, workers=1, stop_after=None)
+
+    assert assess(args, None, {}, (), None, {"question_configurations": 0}) == ({}, [], 1, False)
+    payload = {"rankings": [["hybrid", None, [30, 1.0, None]]], "outputs": [[20, 4096]],
+               "cutoffs": [1, 3, 5, 10, 20, 50, 100]}
+    key = digest(payload)
+    assert checked(tmp_path / "plans" / f"{key}.json") == payload
+    assert checked(tmp_path / "blocks" / "synthetic" / "plan.json")["template"] == key
+    evaluate_block.assert_called_once()
 
 
 def test_cap_addresses_partial_ranking_and_graph_only_stages():
