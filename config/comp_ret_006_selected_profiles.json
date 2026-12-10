@@ -1,0 +1,186 @@
+{
+  "schema": "comp-ret-006-selected-profiles-v1",
+  "stage": "COMP-RET-006",
+  "status": "SELECTED_PENDING_VALIDATION",
+  "selected_by": "user",
+  "questions": 300,
+  "dataset": "Corpus200 Hop Extension v1",
+  "independent_holdout": false,
+  "profiles": [
+    {
+      "name": "bm25",
+      "architecture": "bm25",
+      "parameters": {
+        "top_k": 20,
+        "budget": 8192
+      }
+    },
+    {
+      "name": "dense",
+      "architecture": "dense",
+      "parameters": {
+        "top_k": 20,
+        "budget": 8192
+      }
+    },
+    {
+      "name": "hybrid",
+      "architecture": "hybrid",
+      "parameters": {
+        "top_k": 20,
+        "budget": 8192,
+        "rrf_k": 30,
+        "bm25_weight": 1.0,
+        "dense_weight": 1.0
+      }
+    },
+    {
+      "name": "graph",
+      "architecture": "graph",
+      "parameters": {
+        "cosine": 0.8,
+        "initial_entities": 10,
+        "bfs_depth": 5,
+        "neighbors": 50,
+        "edges": 1000,
+        "candidates": 200,
+        "paths": 75,
+        "top_k": 20,
+        "budget": 8192
+      }
+    },
+    {
+      "name": "hybrid_graph",
+      "architecture": "hybrid_graph",
+      "parameters": {
+        "cosine": 0.8,
+        "initial_entities": 10,
+        "bfs_depth": 5,
+        "neighbors": 50,
+        "edges": 1000,
+        "candidates": 200,
+        "paths": 50,
+        "top_k": 20,
+        "budget": 8192,
+        "rrf_k": 30,
+        "dense_weight": 1.0,
+        "graph_weight": 0.25
+      }
+    },
+    {
+      "name": "full_hybrid_graph",
+      "architecture": "full_hybrid_graph",
+      "parameters": {
+        "cosine": 0.8,
+        "initial_entities": 32,
+        "bfs_depth": 5,
+        "neighbors": 50,
+        "edges": 1000,
+        "candidates": 200,
+        "paths": 50,
+        "top_k": 20,
+        "budget": 8192,
+        "rrf_k": 30,
+        "bm25_weight": 2.0,
+        "dense_weight": 1.0,
+        "graph_weight": 0.25
+      }
+    }
+  ],
+  "selection_rationale": {
+    "bm25": "EXP-09: ??? Top-20 ?????? 8192 ??? 75,42% AllRequiredEvidence ?? multi-hop ?????? 70,42% ??? 4096.",
+    "dense": "EXP-09: ??? Top-20 ?????? 8192 ??? 74,17% AllRequiredEvidence ?? multi-hop ?????? 70,83% ??? 4096.",
+    "hybrid": "EXP-09 ????????? ?????? 8192, EXP-10 ? RRF K=30, ? ? EXP-12 ??? BM25=1,0 ?????? ? 2,0 ?? ???????? ???????. ?????????? ?????????? ??????? ?????????????.",
+    "graph": "EXP-14: 10 initial_entities ? 75 ????? ???? 54,17% ??? ??????? 4096. ? EXP-13 ?????? 8192 ?????????? ??? 75 ????? ? ???????? seeds. ???????????? ?????? ?????????? ??????? ? ???????? 8192.",
+    "hybrid_graph": "EXP-13: 50 ????? ? 8192 ?????? ???? 81,67% ??? ??????????? RRF. EXP-10 ? EXP-11 ???????? ????????? K=30 ? ??? ????? 0,25. ?????????? ??????? ?????? ?????????????.",
+    "full_hybrid_graph": "EXP-13: 50 ????? ? 8192 ?????? ???? 77,50% ??? ??????????? seeds ? RRF. EXP-10/11/12 ???? ????????? ??? RRF K=30 ? ????? ????? 0,25 ? BM25 2,0. ???????????? ?????? 32 initial_entities ??? ?????????? ????????."
+  },
+  "models": {
+    "ner": {
+      "id": "fastino/gliner2.5-base-v1",
+      "revision": "54785d51df8d86a0d8f2eb212fec15871aad2c4d",
+      "threshold": 0.15,
+      "files_sha256": {
+        "config.json": "d6b515c21ae2100c12267fb42a3f02c1e99ad87580366aebedb161efd74441c7",
+        "encoder_config/config.json": "d36a845b9f25dcaf1ec45a1c4bdf65ea4ac20596537e14530ec9f660a63aeca4",
+        "model.safetensors": "7274094de2e0c2a37a386f55fc4e23061a954da5bd7a335e7dfe56f2743c277a",
+        "tokenizer.json": "cbc8ae6037812709c9c26f2a160f8dc48b0440bcb79c8141804259ae2d6adac3",
+        "tokenizer_config.json": "0bf3ea0873234bd9bfdd3853c440395009ac6365a925b91654daed5396d655e1"
+      }
+    },
+    "embeddings": {
+      "id": "intfloat/e5-small-v2",
+      "revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+      "recipe_sha256": "2a46039b8af7bd2089f2c07bf71293d7902d3e7041c2ad67f9ffd0ed645837a6",
+      "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+      "files_sha256": {
+        "config.json": "5dfb0363cd0243be179c03bcaafd1542d0fbb95e8cbcf575fff3e229342adc2f",
+        "model.safetensors": "45bfa60070649aae2244fbc9d508537779b93b6f353c17b0f95ceccb1c5116c1",
+        "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        "tokenizer_config.json": "ae83fa6ca0333117ff12606020af925d648667ef70d92ff7f27d781ba0ca4544",
+        "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+      }
+    }
+  },
+  "versions": {
+    "retrieval": "5f5b6e0cdd0e07ee5fcd88fb50ed67141f9f1183daabf45430d62f9b3b41caf9",
+    "evaluator": "26f2ea70a3ee91f2376a5d821da0193e575f8fbbca58d931dbb18f9430b152ab",
+    "packages": {
+      "filelock": "4.2.4",
+      "gliner2": "2.1.0",
+      "matplotlib": "3.10.8",
+      "mlflow-skinny": "3.5.1",
+      "neo4j": "6.1.0",
+      "numpy": "2.4.1",
+      "psutil": "7.2.2",
+      "ragas": "0.4.4",
+      "rapidfuzz": "3.14.6",
+      "tokenizers": "0.22.2",
+      "torch": "2.11.0",
+      "tqdm": "4.70.1",
+      "transformers": "5.1.0"
+    }
+  },
+  "provenance": {
+    "calibration_commit": "84b3c155c4be5738d8d01cc7860a0f0504c8cb85",
+    "corpus_sha256": "affe558770ec112d1f740e7fdddbe2e855f46d682703a9cbe9d7827ac3c80ec0",
+    "corpus_source_sha256": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+    "graph_sha256": "60277b56647401dbf840dfaa47212e55beddc8a0ab7fb884a6c14e42aad3c65d",
+    "index_sha256": "c70928c12f9adef4b8e86c5a06de2b5a530b7c73c893dc67727571b6a9909c31",
+    "questions_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+    "frozen_sha256": "d0db2e8c7220728bc4b97458003643493aa2384a545061da62dc37acb3ea4861",
+    "source_manifest_sha256": "bc325681be13b00504376b49f343e1e3595000def342fe8c95d47c42475630cc",
+    "source_checkpoints_sha256": "7d77235181133834ce97f33a80a2878802a42252b8b00e92175b087f43f1ef24",
+    "source_003_manifest_sha256": "a9d487e42e8a139c9486546814c4da61232860c0019e86e5262bba11bb517e93",
+    "source_003_metrics_sha256": "5be158b0de838a4e10098ebf6afd6b0f7ad29ccd28a733ca5d53f5f7f4a2bdf1"
+  },
+  "evidence": {
+    "COMP-RET-004": {
+      "commit": "0b0852de7fbe22888f21d44097581b4104220fe9",
+      "report": "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/summary/README.md",
+      "files_sha256": {
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/manifest.json": "c241c8dc639dabbc12f8e26ed32bb3a6caddd2d03e3c24ea70185e49cef2761e",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/publication.json": "c563772a1c13a9372645f6dc3cbee92930afcba8b49d6bef3cbd7666357291ce",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/summary/summary.json": "403820327a83624a254f9d22cd1cd4d8bb7170546ddf1cb4ae9bde7c78bada7d",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/exp_02_initial_entities/summary.json": "718f85f9a24dd0815776513b640cd6796980ee94761a97909f5d144f0969f39b",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/exp_09_context_budget/summary.json": "fe2a9ede0c29e1ec8d8eaa36d1487825a8d596dd6961f7865e71686ef35b447c",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/exp_10_rrf_k/summary.json": "9c1b2f2b3a7dca16f27a3903561917cdf500dcf01e07bf4b9cedcc7dff3272d3",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/exp_11_graph_weight/summary.json": "76fd056f8b46d7a0a2cddc81018549a1f6d9521549e64fa22798e3cd625823fc",
+        "reports/retrieval/comp-ret-004-ofat-corpus200-hop-extension-v1/exp_12_bm25_weight/summary.json": "d98838c3d606b3930db2a43084ff68f1d9204d3d16eca2e599657f2f86f2f4dc"
+      }
+    },
+    "COMP-RET-005": {
+      "commit": "c29cc6aba0ee2817b9bd41475966358b43d03a1d",
+      "report": "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/summary/README.md",
+      "files_sha256": {
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/manifest.json": "4028ad5bd0dc2501a95300aae45b5b714a80f36b64550633fde10493c6ab9e46",
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/publication.json": "fe8ce18163f3afc8b99885d621657850eea04525e105222f7c198ade889b16f3",
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/summary/summary.json": "5f0f45cbcdd886a053b61c1ed69167ba2f040a8a642dc11fdc09d351e950cb14",
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/exp_13_paths_budget/summary.json": "587fa4cef5f51097acede30fe03829e2e5e92bc375344c90bcd029d3ac0431ba",
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/exp_14_entities_paths/summary.json": "7288af774f9228b3f89b749f03da9872c8961a21536bbb0e5d67eab0001f1198",
+        "reports/retrieval/comp-ret-005-interactions-corpus200-hop-extension-v1/exp_15_candidates_paths/summary.json": "6220f73d84c47dc5190a4c796ff8eab6aa8ca92bd30961415d91e779d09ec43a"
+      }
+    }
+  }
+}
