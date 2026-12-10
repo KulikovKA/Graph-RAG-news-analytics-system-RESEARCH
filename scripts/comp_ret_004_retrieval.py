@@ -75,7 +75,8 @@ class Timings:
 
 
 class DiskCache:
-    def __init__(self, path, timings):
+    def __init__(self, path, timings, namespace=""):
+        self.namespace = namespace
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, timeout=60, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -85,11 +86,14 @@ class DiskCache:
         self.lock, self.timings = RLock(), timings
 
     def get(self, kind, key):
+        key = self.namespace + key
         with self.lock:
             row = self.db.execute("SELECT payload FROM cache WHERE kind=? AND key=?", (kind, key)).fetchone()
         return json.loads(zlib.decompress(row[0])) if row else None
 
     def get_many(self, kind, keys):
+        original_keys = keys
+        keys = [self.namespace + key for key in keys]
         output = {}
         for offset in range(0, len(keys), 500):
             batch = keys[offset:offset + 500]
@@ -98,11 +102,11 @@ class DiskCache:
                 rows = self.db.execute(f"SELECT key, payload FROM cache WHERE kind=? AND key IN ({placeholders})",
                                        (kind, *batch)).fetchall()
             output.update((key, json.loads(zlib.decompress(blob))) for key, blob in rows)
-        return output
+        return {key: output[self.namespace + key] for key in original_keys if self.namespace + key in output}
 
     def put_many(self, kind, rows):
         started = perf_counter()
-        values = [(kind, key, zlib.compress(json.dumps(value, ensure_ascii=False, separators=(",", ":"),
+        values = [(kind, self.namespace + key, zlib.compress(json.dumps(value, ensure_ascii=False, separators=(",", ":"),
                                                      allow_nan=False).encode("utf-8"))) for key, value in rows]
         if values:
             with self.lock:
@@ -112,6 +116,22 @@ class DiskCache:
 
     def put(self, kind, key, value):
         self.put_many(kind, [(key, value)])
+
+
+class SharedEmbeddingCache:
+    def __init__(self, disk, previous):
+        self.disk, self.previous = disk, previous
+
+    def get(self, stage, inputs, compute):
+        from cgraph.comparison.storage import digest
+
+        key = digest([stage, inputs])
+        value = self.disk.get("ofat_embedding", key)
+        if value is not None:
+            return value, True
+        value, hit = self.previous.get(stage, inputs, compute)
+        self.disk.put("ofat_embedding", key, value)
+        return value, hit
 
 
 def fuse_batch(streams, fusions, top_limit=100):
@@ -168,9 +188,10 @@ def compact_graph_ranking(paths):
 
 
 class GraphResult:
-    def __init__(self, windows, selected, raw_diagnostics, cap, timing):
+    def __init__(self, windows, selected, raw_diagnostics, cap, timing, ofat_details=None):
         self.windows, self.selected = windows, selected
         self.diagnostics, self.cap, self.timing = raw_diagnostics, cap, timing
+        self.ofat_details = ofat_details
 
     def candidates(self, limit):
         return [row for index, row in self.windows if index < limit][:self.cap]
@@ -227,6 +248,11 @@ class Runtime:
                                source_checkpoints_sha256=self.source.identity,
                                physical_hops_research_limit=9, source_003_manifest_sha256=self.source_003_identity,
                                source_003_metrics_sha256=published_sha, supporting_sources_sha256=runtime_sources)
+        self.ofat = bool(getattr(args, "ofat", False))
+        self.cache_identity = digest({"provenance": self.provenance,
+                                      "retrieval_sha256": file_sha(base.ROOT / "scripts/comp_ret_004_retrieval.py"),
+                                      "grid_sha256": file_sha(base.ROOT / "scripts/comp_ret_004_grid.py"),
+                                      "cache_schema": "comp-ret-004-ofat-v1"})
         self.baseline.encoder.cache = PreviousEmbeddingCache(args.source_run / "cache", self.baseline.encoder)
         self.graph = self.analyzer = None
         if any("graph" in method for method in args.architectures):
@@ -245,7 +271,11 @@ class Runtime:
             self.graph.configure_linker(self.baseline.encoder, self.tokenizer)
             self.analyzer = QueryAnalyzer(ThreadConfiguredExtractor(args.gliner), threshold=GLINER_THRESHOLD)
         self.timings = Timings()
-        self.cache = DiskCache(args.output / "cache" / "comp_ret_004.sqlite", self.timings)
+        cache_dir = getattr(args, "cache_dir", None) if self.ofat else None
+        self.cache = DiskCache((cache_dir or args.output / "cache") / "comp_ret_004.sqlite", self.timings,
+                               self.cache_identity + ":" if self.ofat else "")
+        if self.ofat:
+            self.baseline.encoder.cache = SharedEmbeddingCache(self.cache, self.baseline.encoder.cache)
         self.lock = RLock()
 
     def control(self, qid):
@@ -267,6 +297,7 @@ class Runtime:
                        for key, value in control["metrics"].items())):
             raise ValueError(f"{qid}: контроль Full Hybrid отличается от опубликованной строки")
         result["full_hybrid_graph"] = {"views": observations[0]["views"], "ranking": None,
+                                       "ranking_sha256": observations[0]["ranking_sha256"],
                                        "timing": observations[0]["timing"]}
         return result
 
@@ -293,6 +324,7 @@ class QueryState:
         self.links = {}
         self.mention_ranks = {}
         self.final_channels = {}
+        self.cache_hits = set()
         self.preparation_seconds = {"ner": 0.0, "embeddings": 0.0}
 
     def _channel(self, channel, profile):
@@ -304,7 +336,10 @@ class QueryState:
                 started = perf_counter()
                 baseline = self.runtime.baseline
                 if channel == "dense":
+                    hits = baseline.encoder.hits if self.runtime.ofat else 0
                     vector = baseline.encoder.encode([self.query.text])[0]
+                    if self.runtime.ofat and baseline.encoder.hits > hits:
+                        self.cache_hits.add("embeddings")
                     self.runtime.timings.add("embeddings", perf_counter() - started)
                     dense_start = perf_counter()
                     scores = baseline.vectors @ vector
@@ -319,14 +354,19 @@ class QueryState:
                     self.runtime.timings.add("bm25", perf_counter() - started)
                 cache = {"rows": rows, "counts": counts, "seconds": perf_counter() - started}
                 self.runtime.cache.put("channel", key, cache)
+            elif self.runtime.ofat:
+                self.cache_hits.add(channel)
             self.channels[key] = cache
+        elif self.runtime.ofat:
+            self.cache_hits.add(channel)
         return self.channels[key]
 
     def _seeds(self, cosine, count):
-        from cgraph.comparison.storage import digest
         from cgraph.entity_linking_v2 import LinkingPolicy, Similarities, rank_mentions, merge_mentions
         key = (cosine, count)
         if key in self.links:
+            if self.runtime.ofat:
+                self.cache_hits.add("seeds")
             return self.links[key]
         runtime = self.runtime
         if self.similarities is None:
@@ -342,7 +382,10 @@ class QueryState:
                         runtime.timings.add("ner", ner_seconds)
                         start = perf_counter()
                         detail = {}
+                        hits = runtime.baseline.encoder.hits if runtime.ofat else 0
                         similarities = runtime.graph.linker.similarities(analysis, timings=detail)
+                        if runtime.ofat and runtime.baseline.encoder.hits > hits:
+                            self.cache_hits.add("embeddings")
                         embedding_seconds = detail.get("e5_encoding", 0.0)
                         matrix_seconds = max(0.0, perf_counter() - start - embedding_seconds)
                         runtime.timings.add("embeddings", embedding_seconds)
@@ -353,11 +396,17 @@ class QueryState:
                                   "context": similarities.context.tolist(),
                                   "shape": list(similarities.name.shape)}
                         runtime.cache.put("analysis", self.key, cached)
+                    elif runtime.ofat:
+                        self.cache_hits.add("analysis")
+            elif runtime.ofat:
+                self.cache_hits.add("analysis")
             self.analysis = cached["analysis"]
             self.preparation_seconds = cached["preparation_seconds"]
             shape = cached["shape"]
             self.similarities = Similarities(np.asarray(cached["name"], dtype=np.float64).reshape(shape),
                                              np.asarray(cached["context"], dtype=np.float64).reshape(shape))
+        elif runtime.ofat:
+            self.cache_hits.add("analysis")
         if cosine not in self.mention_ranks:
             # Внутри упоминания top_k отсекает один и тот же стабильный порядок.
             rank_start = perf_counter()
@@ -367,25 +416,38 @@ class QueryState:
             self.mention_ranks[cosine] = ranks, rank_seconds
         ranks, rank_seconds = self.mention_ranks[cosine]
         start = perf_counter()
-        merged = merge_mentions([rank[:count] for rank in ranks])[:count]
+        per_mention = [rank[:count] for rank in ranks]
+        merged = merge_mentions(per_mention)
+        cap = max(32, count) if runtime.ofat else count
         seeds = [runtime.graph.linker._seed(self.analysis, mention, row, score)
-                 for row, mention, score in merged]
+                 for row, mention, score in merged[:cap]]
+        details = None
+        if runtime.ofat:
+            candidates = [dict(runtime.graph.linker._seed(self.analysis, mention, row, score), rank=position)
+                          for mention, ranking in enumerate(per_mention)
+                          for position, (row, score) in enumerate(ranking, 1)]
+            merged_seeds = [runtime.graph.linker._seed(self.analysis, mention, row, score)
+                            for row, mention, score in merged]
+            details = {"mentions": len(self.analysis["mentions"]), "linking_candidates": candidates,
+                       "merged_seeds": merged_seeds, "applied_seeds": seeds, "seed_cap": cap}
         elapsed = perf_counter() - start
         runtime.timings.add("linking", elapsed)
-        self.links[key] = (seeds, elapsed, rank_seconds)
+        self.links[key] = (seeds, elapsed, rank_seconds, details)
         return self.links[key]
 
     def graph(self, profile):
         from cgraph.comparison.storage import digest
         from comp_ret_003_graph import _extended_ranker
-        seeds, linking_seconds, mention_seconds = self._seeds(profile["cosine"], profile["initial_entities"])
+        seeds, linking_seconds, mention_seconds, link_details = self._seeds(profile["cosine"], profile["initial_entities"])
         limits = ResearchLimits(profile["bfs_depth"], profile["neighbors"], profile["edges"],
-                                profile["candidates"], profile["initial_entities"])
+                                profile["candidates"], max(32, profile["initial_entities"]) if self.runtime.ofat
+                                else profile["initial_entities"])
         # max_seeds влияет на служебный счётчик насыщения, которого нет в оценке.
         budgets = (limits.max_hops, limits.max_neighbors, limits.max_relationships, limits.max_candidates)
         identity = digest([self.key, seeds, budgets])
         runtime = self.runtime
-        cached = runtime.cache.get("graph", identity)
+        cached = runtime.cache.get("graph_ofat" if runtime.ofat else "graph", identity)
+        graph_cache_hit = cached is not None
         if cached is None:
             start = perf_counter()
             raw = runtime.graph.retriever._retrieve(runtime.graph.transaction, seeds, limits,
@@ -428,8 +490,16 @@ class QueryState:
                       "selected": prefix_sizes(ranking["paths"]), "diagnostics": raw["diagnostics"],
                       "path_count": len(raw["paths"]), "timing": {"bfs": bfs_seconds,
                       "evidence": evidence_seconds, "rerank": rerank_seconds}}
-            runtime.cache.put("graph", identity, cached)
+            if runtime.ofat:
+                cached["stages"] = graph_stage_documents(raw, evidence, ranking["paths"])
+                cached["evidence_cache_hits"] = len(raw["paths"]) - len(missing)
+                cached["evidence_cache_misses"] = len(missing)
+            runtime.cache.put("graph_ofat" if runtime.ofat else "graph", identity, cached)
         diagnostics = dict(cached["diagnostics"], candidates_examined=cached["path_count"])
+        if runtime.ofat:
+            diagnostics["budgets_reached"] = sorted(
+                (set(diagnostics.get("budgets_reached", ())) - {"max_seeds"})
+                | ({"max_seeds"} if len(seeds) >= limits.max_seeds else set()))
         windows = []
         cached_windows = runtime.cache.get_many("window", [window_id for _, window_id in cached["windows"]])
         for ordinal, (path_index, window_id) in enumerate(cached["windows"], 1):
@@ -437,9 +507,19 @@ class QueryState:
             if row is None:
                 raise ValueError("Missing cached graph window")
             windows.append((path_index, dict(row, score=1 / ordinal)))
+        details = None
+        if runtime.ofat:
+            details = dict(link_details, **cached["stages"], graph_cache_hit=graph_cache_hit,
+                           limits={"max_hops": limits.max_hops, "max_neighbors": limits.max_neighbors,
+                                   "max_relationships": limits.max_relationships,
+                                   "max_candidates": limits.max_candidates, "max_seeds": limits.max_seeds},
+                           evidence_cache_hits=cached["evidence_cache_hits"],
+                           evidence_cache_misses=cached["evidence_cache_misses"],
+                           limits_hit=diagnostics.get("limits_hit", []),
+                           budgets_reached=diagnostics.get("budgets_reached", []))
         return GraphResult(windows, cached["selected"], diagnostics, profile["candidates"],
                            dict(cached["timing"], linking=linking_seconds + mention_seconds,
-                                **self.preparation_seconds))
+                                **self.preparation_seconds), details)
 
     def rankings(self, method, graph, path_limit, fusions, top_limit=100):
         from cgraph.comparison.adapters import retrieve
@@ -479,11 +559,18 @@ class QueryState:
                     record = self.runtime.cache.get("final_channel", key)
                     if record is None:
                         started = perf_counter()
+                        hits = self.runtime.baseline.encoder.hits if self.runtime.ofat else 0
                         rows, _ = retrieve(method, self.query, profile, CachedBaseline(), self.runtime.primitives)
+                        if self.runtime.ofat and self.runtime.baseline.encoder.hits > hits:
+                            self.cache_hits.add("embeddings")
                         record = {"rows": rows, "seconds": perf_counter() - started}
                         self.runtime.timings.add(f"{method}_final", record["seconds"])
                         self.runtime.cache.put("final_channel", key, record)
+                    elif self.runtime.ofat:
+                        self.cache_hits.add("final_channel")
                     self.final_channels[method] = record
+                elif self.runtime.ofat:
+                    self.cache_hits.add("final_channel")
                 rows, final_seconds = (self.final_channels[method][key] for key in ("rows", "seconds"))
             else:
                 rows = streams[0]
@@ -511,6 +598,26 @@ class QueryState:
                   "reranking_seconds": graph.timing["rerank"] if graph else final_seconds if method == "dense" else 0,
                   "returned_paths": selected[0], "selected_vertices": selected[1],
                   "selected_edges": selected[2], "candidate_documents": candidate_documents}
+        if graph and self.runtime.ofat:
+            details = graph.ofat_details
+            stages = {"ner": [],
+                      "entity_linking": sorted({row["document_id"] for row in details["linking_candidates"]}),
+                      "seeds": list(dict.fromkeys(row["document_id"] for row in details["applied_seeds"])),
+                      "bfs": details["bfs"], "evidence": details["evidence"],
+                      "path_rerank": sorted({doc for docs in details["ranked_path_documents"][:path_limit]
+                                             for doc in docs}),
+                      "windows": list(dict.fromkeys(row["document_id"] for row in graph_rows))}
+            timing.update(stages=stages, mentions=details["mentions"], seeds=len(details["applied_seeds"]),
+                          linked_entities=len(details["linking_candidates"]),
+                          linking_candidates=details["linking_candidates"], merged_seeds=details["merged_seeds"],
+                          applied_seeds=details["applied_seeds"], limits_hit=details["limits_hit"],
+                          budgets_reached=details["budgets_reached"], limits=details["limits"],
+                          graph_cache_hit=details["graph_cache_hit"], graph_timings=graph.timing,
+                          evidence_cache_hits=details["evidence_cache_hits"],
+                          evidence_cache_misses=details["evidence_cache_misses"])
+        if self.runtime.ofat:
+            timing["stage_cache_hits"] = sorted(self.cache_hits)
+            self.cache_hits.clear()
         return [(rows, timing) for rows in results]
 
 
@@ -526,3 +633,18 @@ def prefix_sizes(paths):
         seen = min(limit, len(paths))
         sizes[str(limit)] = (seen, len(vertices), len(edges))
     return sizes
+
+
+def graph_stage_documents(raw, evidence, ranked_paths):
+    bfs = sorted({doc for path in raw["paths"] for doc in path["document_ids"]})
+
+    def documents(bundle):
+        if not bundle["navigation_valid"] or bundle["status"] != "valid":
+            return set()
+        return {window["document_id"] for edge in bundle["edges"]
+                for source in edge["source_relations"] for window in source["windows"]
+                if window["status"] == "valid"}
+
+    evidence_docs = sorted({doc for bundle in evidence for doc in documents(bundle)})
+    return {"bfs": bfs, "evidence": evidence_docs,
+            "ranked_path_documents": [sorted(documents(row["evidence"])) for row in ranked_paths]}

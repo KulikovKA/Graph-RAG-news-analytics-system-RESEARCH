@@ -102,3 +102,57 @@ def test_fusion_matches_pinned_main_for_batch():
         expected = module.fuse_ranked_ids([[row["document_id"] for row in stream] for stream in streams],
                                           k=k, weights=weights)
         assert [(row["document_id"], row["score"]) for row in actual] == expected
+
+
+def test_ofat_cache_namespace_isolation(tmp_path):
+    timings = Timings()
+    first = DiskCache(tmp_path / "shared.sqlite", timings, "snapshot-a:")
+    second = DiskCache(tmp_path / "shared.sqlite", timings, "snapshot-b:")
+    first.put("analysis", "query", {"answer": 1})
+    second.put("analysis", "query", {"answer": 2})
+    assert first.get_many("analysis", ["query", "missing"]) == {"query": {"answer": 1}}
+    assert second.get("analysis", "query") == {"answer": 2}
+    first.db.close()
+    second.db.close()
+
+
+def test_ofat_linking_preserves_merged_seed_cap():
+    from types import SimpleNamespace
+    import numpy as np
+    from cgraph.entity_linking_v2 import Similarities
+    from comp_ret_004_retrieval import QueryState
+
+    class Linker:
+        def _seed(self, query, mention, row, score):
+            return {"node_key": str(row), "document_id": f"d{row}", "mention_id": mention, "score": score}
+
+    state = QueryState.__new__(QueryState)
+    state.runtime = SimpleNamespace(ofat=True, graph=SimpleNamespace(linker=Linker()), timings=Timings())
+    state.similarities = Similarities(np.array([[0.95 if i < 50 else 0.1 for i in range(100)],
+                                                [0.1 if i < 50 else 0.95 for i in range(100)]]),
+                                      np.ones((2, 100)))
+    state.analysis = {"mentions": [{}, {}]}
+    state.links, state.mention_ranks = {}, {}
+    state.cache_hits = set()
+    seeds, _, _, details = state._seeds(0.8, 20)
+    assert len(details["linking_candidates"]) == 40
+    assert len(details["merged_seeds"]) == 40
+    assert len(seeds) == details["seed_cap"] == 32
+    seeds, _, _, details = state._seeds(0.8, 32)
+    assert len(details["merged_seeds"]) == 64
+    assert len(seeds) == details["seed_cap"] == 32
+    seeds, _, _, details = state._seeds(0.8, 50)
+    assert len(details["merged_seeds"]) == 100
+    assert len(seeds) == details["seed_cap"] == 50
+
+
+def test_ofat_graph_stage_document_projections():
+    from comp_ret_004_retrieval import graph_stage_documents
+    good = {"navigation_valid": True, "status": "valid", "edges": [
+        {"source_relations": [{"windows": [{"document_id": "valid", "status": "valid"},
+                                            {"document_id": "invalid", "status": "invalid"}]}]}]}
+    bad = {"navigation_valid": False, "status": "valid", "edges": good["edges"]}
+    result = graph_stage_documents({"paths": [{"document_ids": ["b", "a"]}]}, [good, bad],
+                                   [{"evidence": good}, {"evidence": bad}])
+    assert result == {"bfs": ["a", "b"], "evidence": ["valid"],
+                      "ranked_path_documents": [["valid"], []]}

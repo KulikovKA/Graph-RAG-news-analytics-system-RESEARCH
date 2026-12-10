@@ -1,0 +1,39 @@
+{
+  "profiles": [
+    {
+      "name": "bm25-longer-context",
+      "architecture": "bm25",
+      "parameters": {"top_k": 50, "budget": 8192}
+    },
+    {
+      "name": "dense-top50",
+      "architecture": "dense",
+      "parameters": {"top_k": 50}
+    },
+    {
+      "name": "hybrid-lexical-weight",
+      "architecture": "hybrid",
+      "parameters": {"rrf_k": 30, "bm25_weight": 2.5}
+    },
+    {
+      "name": "graph-depth",
+      "architecture": "graph",
+      "parameters": {"bfs_depth": 7, "paths": 50, "initial_entities": 32}
+    },
+    {
+      "name": "hybrid-graph-two-changes",
+      "architecture": "hybrid_graph",
+      "parameters": {"initial_entities": 50, "graph_weight": 0.25}
+    },
+    {
+      "name": "full-hybrid-a",
+      "architecture": "full_hybrid_graph",
+      "parameters": {"bfs_depth": 7, "graph_weight": 1.0, "top_k": 50}
+    },
+    {
+      "name": "full-hybrid-b",
+      "architecture": "full_hybrid_graph",
+      "parameters": {"neighbors": 150, "paths": 75, "bm25_weight": 2.5, "budget": 8192}
+    }
+  ]
+}
