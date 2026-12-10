@@ -1,0 +1,1946 @@
+{
+  "payload": {
+    "calibration_code": {
+      "__init__.py": "326e325601cc877ca80b274f702e28c8f3d43179bd4fa47fa2775608137a123a",
+      "_entry.py": "147a8a891ae456aa02a4261b345cb1424e99665e7253d0a1c30ae6a08c9ab692",
+      "build_report.py": "6a1d2f66fea536d42938976758323eda038801676273ea5829f3e1ec1893f1bd",
+      "exp_01_cosine.py": "8b2bc68517c70939bd304d1d80685cb0b6617644c914773ba04177616d012b56",
+      "exp_02_initial_entities.py": "11763738d0302f9ec72a50284d240aaab1091cb7685021c61ec912383bbee895",
+      "exp_03_bfs_depth.py": "faf09c2d7eaed9c3cac4c206a886cb4602e59d691fdec4c519532091d3245df4",
+      "exp_04_bfs_neighbors.py": "cf07e80a75f4e7cafc08b12a8c17bdc684ee0c88d0f36fde7a931da17824bb1f",
+      "exp_05_bfs_edges.py": "bbd300f3b28c3451fe9529feb7dfc87286e7de086903b76205c0834dc216abdb",
+      "exp_06_bfs_candidates.py": "f91158ec2b5e6772f4fd67995cdbab3f2eb52baaea0324a279e08bb8c021d0b2",
+      "exp_07_paths.py": "6fdb1c3896a97bdac67a170d9d2587d7b6b4c327e415d2662e4efa51032df148",
+      "exp_08_top_k.py": "8c264bd1fe3cbb079e2d1e5e0bfe114da0b2b2b96702eee4b60f7e66cbfa5721",
+      "exp_09_context_budget.py": "a3e162502ca86aa91b798cb6237fe4eb8ae0212fcba9cbbb9b25f1161b91bfb3",
+      "exp_10_rrf_k.py": "cf4f38629959578e92d3128a70e2b1050d836a0848f23a002fa2963bcc33543e",
+      "exp_11_graph_weight.py": "3b1c9bfacce1e6f5df15181b970de9774b3402ace0732eb3c5a8dc690deac7fd",
+      "exp_12_bm25_weight.py": "06683cdc1a858ec99bc611ae32a6ea3d2a050e3b6ceaba5a0a00bd63874ea3ee",
+      "ofat_evaluate.py": "73fb2967365e8127b442d4cd46b7093fa690d8964719e5a72ee08e36edb956dc",
+      "ofat_plan.py": "6068e5a5be3fb4c9a7fb79cafe6fdba4a931375e890f4e89c4321d79cb58f56c",
+      "ofat_report.py": "f41d9d34d7cae08c28005463134b00a0d935513a8ca52dcd102ec81bcd395d62",
+      "ofat_runner.py": "610032a4515b16ebfe56c0fdfa776f1fac2f0787d2ae348772dbb01add9eb515",
+      "run_all.py": "0d4f265f5fcfa1c2f1e6f4a9299bc0bff646cddbe1d3f616646c95a576ff3f6b",
+      "validate_profiles.py": "7b7d6d83e15ed716e2f4c00edffbff5d6cbf50ad9cf7a6f868595ce9cae06ed7"
+    },
+    "configuration": {
+      "axis": "neighbors",
+      "baselines": {
+        "full_hybrid_graph": "51c15d72f6aa94df1f493aeb0183fbf43f3f5eb4188d630c6b72d116ab96f60e",
+        "graph": "643dde0f94a4775308af1380d4ae90f491ab24f38cff52e2c6073c07a1897867",
+        "hybrid_graph": "dbca357b32b80aad6df6f55da654861f3c0d5d98e0bf2320c19c0f8b75f4c4bb"
+      },
+      "calibration_questions": 300,
+      "experiment": "EXP-04",
+      "independent_holdout": false,
+      "profiles": [
+        {
+          "control": true,
+          "key": "643dde0f94a4775308af1380d4ae90f491ab24f38cff52e2c6073c07a1897867",
+          "method": "graph",
+          "name": "graph-50",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "edges": 1000,
+            "initial_entities": 20,
+            "method": "graph",
+            "neighbors": 50,
+            "paths": 5,
+            "top_k": 20
+          },
+          "value": 50
+        },
+        {
+          "control": false,
+          "key": "4d7c516d2669db86a28952104d0cfbf0771b840b3a835c4281352138ec4eea33",
+          "method": "graph",
+          "name": "graph-100",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "edges": 1000,
+            "initial_entities": 20,
+            "method": "graph",
+            "neighbors": 100,
+            "paths": 5,
+            "top_k": 20
+          },
+          "value": 100
+        },
+        {
+          "control": false,
+          "key": "d3285fda4c61b7efd317817434b9713e11213edbefa5299999944d7a00e51f0b",
+          "method": "graph",
+          "name": "graph-150",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "edges": 1000,
+            "initial_entities": 20,
+            "method": "graph",
+            "neighbors": 150,
+            "paths": 5,
+            "top_k": 20
+          },
+          "value": 150
+        },
+        {
+          "control": false,
+          "key": "4d27cca3c18f6cb87d1283a2d865c3d063383b846ba3e2e3cd7f98068a6d21a7",
+          "method": "graph",
+          "name": "graph-200",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "edges": 1000,
+            "initial_entities": 20,
+            "method": "graph",
+            "neighbors": 200,
+            "paths": 5,
+            "top_k": 20
+          },
+          "value": 200
+        },
+        {
+          "control": true,
+          "key": "dbca357b32b80aad6df6f55da654861f3c0d5d98e0bf2320c19c0f8b75f4c4bb",
+          "method": "hybrid_graph",
+          "name": "hybrid_graph-50",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "hybrid_graph",
+            "neighbors": 50,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 50
+        },
+        {
+          "control": false,
+          "key": "6f908fbea5a7065dacf9d6e8b547139a199e01e5b11b51738bf2f7b863e6d0e5",
+          "method": "hybrid_graph",
+          "name": "hybrid_graph-100",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "hybrid_graph",
+            "neighbors": 100,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 100
+        },
+        {
+          "control": false,
+          "key": "6860646f624fdad40416753db595836c92ef8ce9f9c09eb9ac80541ab579173a",
+          "method": "hybrid_graph",
+          "name": "hybrid_graph-150",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "hybrid_graph",
+            "neighbors": 150,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 150
+        },
+        {
+          "control": false,
+          "key": "0915cfa12a462143b86b166da989449b95b7a4224c5258a8d205f988728590b7",
+          "method": "hybrid_graph",
+          "name": "hybrid_graph-200",
+          "profile": {
+            "bfs_depth": 5,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "hybrid_graph",
+            "neighbors": 200,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 200
+        },
+        {
+          "control": true,
+          "key": "51c15d72f6aa94df1f493aeb0183fbf43f3f5eb4188d630c6b72d116ab96f60e",
+          "method": "full_hybrid_graph",
+          "name": "full_hybrid_graph-50",
+          "profile": {
+            "bfs_depth": 5,
+            "bm25_weight": 2.0,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "full_hybrid_graph",
+            "neighbors": 50,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 50
+        },
+        {
+          "control": false,
+          "key": "e4b3ce2863790f1b121828e81e8591ef80ca004f08f6e5a92ee9a1bab594112a",
+          "method": "full_hybrid_graph",
+          "name": "full_hybrid_graph-100",
+          "profile": {
+            "bfs_depth": 5,
+            "bm25_weight": 2.0,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "full_hybrid_graph",
+            "neighbors": 100,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 100
+        },
+        {
+          "control": false,
+          "key": "dd338f5229fe172e453e87e5365eb6eb6ccb7e60a6d6bf151536ca2e122c24d3",
+          "method": "full_hybrid_graph",
+          "name": "full_hybrid_graph-150",
+          "profile": {
+            "bfs_depth": 5,
+            "bm25_weight": 2.0,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "full_hybrid_graph",
+            "neighbors": 150,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 150
+        },
+        {
+          "control": false,
+          "key": "f21c9647e9301b6a0aacef56b0f756d1138a1b910635518167cb633d9aa638d8",
+          "method": "full_hybrid_graph",
+          "name": "full_hybrid_graph-200",
+          "profile": {
+            "bfs_depth": 5,
+            "bm25_weight": 2.0,
+            "budget": 4096,
+            "candidates": 200,
+            "cosine": 0.8,
+            "dense_weight": 1.0,
+            "edges": 1000,
+            "graph_weight": 0.5,
+            "initial_entities": 10,
+            "method": "full_hybrid_graph",
+            "neighbors": 200,
+            "paths": 5,
+            "rrf_k": 60,
+            "top_k": 20
+          },
+          "value": 200
+        }
+      ],
+      "source_revision": "71508da6bb5618b213f0a28cc324b652aa8191b6"
+    },
+    "independent_holdout": false,
+    "metric_version": "26f2ea70a3ee91f2376a5d821da0193e575f8fbbca58d931dbb18f9430b152ab",
+    "provenance": {
+      "blas_threads": 1,
+      "bootstrap_samples": 2000,
+      "calibration_commit": "84b3c155c4be5738d8d01cc7860a0f0504c8cb85",
+      "code": {
+        "comp_ret_002_metrics.py": "24919c26842ad786d8b75a282c8149325f133acf3e4cfc7455f239ff7ed8ad1f",
+        "comp_ret_002_report.py": "7c1875138ee4b6752fddb21904ef2e5f758a1f08b11a46bfafd46ecf6784e448",
+        "run_comp_ret_002.py": "3cffec94148dca63839a1724373cd0436f7f11ebb5a8e0ac7fcc71a4c9ce53f8"
+      },
+      "corpus_sha256": "affe558770ec112d1f740e7fdddbe2e855f46d682703a9cbe9d7827ac3c80ec0",
+      "corpus_source_sha256": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+      "frozen_sha256": "d0db2e8c7220728bc4b97458003643493aa2384a545061da62dc37acb3ea4861",
+      "gliner": {
+        "config.json": "d6b515c21ae2100c12267fb42a3f02c1e99ad87580366aebedb161efd74441c7",
+        "encoder_config/config.json": "d36a845b9f25dcaf1ec45a1c4bdf65ea4ac20596537e14530ec9f660a63aeca4",
+        "model.safetensors": "7274094de2e0c2a37a386f55fc4e23061a954da5bd7a335e7dfe56f2743c277a",
+        "tokenizer.json": "cbc8ae6037812709c9c26f2a160f8dc48b0440bcb79c8141804259ae2d6adac3",
+        "tokenizer_config.json": "0bf3ea0873234bd9bfdd3853c440395009ac6365a925b91654daed5396d655e1"
+      },
+      "gliner_threshold": 0.15,
+      "graph_sha256": "60277b56647401dbf840dfaa47212e55beddc8a0ab7fb884a6c14e42aad3c65d",
+      "index_sha256": "c70928c12f9adef4b8e86c5a06de2b5a530b7c73c893dc67727571b6a9909c31",
+      "jobs": 1500,
+      "main": {
+        "commit": "7cd7465e24c628429778cea5c63df5fad7a24da5",
+        "sha256": "8bd6f79aff68c27459649a3485d61aba9fb35a5aa6641c2ae52009d06a9b213b",
+        "support_files_sha256": {
+          "src\\app\\domain\\inference.py": "75cacb250aa57ba741abac111bcd4c5346382f826f199a3e8b0f452f0bc1aa05",
+          "src\\app\\integrations\\reranker_local.py": "44a7ced26d1df5e8598e45e4bbb6835982ef5aebc11f0a5e953ee641ce96daa1"
+        }
+      },
+      "mode": "evaluation",
+      "packages": {
+        "filelock": "4.2.4",
+        "gliner2": "2.1.0",
+        "matplotlib": "3.10.8",
+        "mlflow-skinny": "3.5.1",
+        "neo4j": "6.1.0",
+        "numpy": "2.4.1",
+        "psutil": "7.2.2",
+        "ragas": "0.4.4",
+        "rapidfuzz": "3.14.6",
+        "tokenizers": "0.22.2",
+        "torch": "2.11.0",
+        "tqdm": "4.70.1",
+        "transformers": "5.1.0"
+      },
+      "physical_hops_research_limit": 9,
+      "questions": [
+        "x-c200-ma-activity-days-vs-participants",
+        "x-c200-ma-acute-risk-calibration",
+        "x-c200-ma-annotation-optional-review",
+        "x-c200-ma-annotation-to-evidence-layer",
+        "x-c200-ma-aromatic-structure-vs-bonds",
+        "x-c200-ma-assertion-label-space",
+        "x-c200-ma-biomass-activity",
+        "x-c200-ma-carbon-fate",
+        "x-c200-ma-carbon-input-objective",
+        "x-c200-ma-cardoon-pretreatment-yield",
+        "x-c200-ma-catboost-geography",
+        "x-c200-ma-cellulose-endpoint",
+        "x-c200-ma-change-vs-attitude",
+        "x-c200-ma-clahe-adjusted",
+        "x-c200-ma-cloud-control-vs-forecast",
+        "x-c200-ma-code-compat",
+        "x-c200-ma-codes-labels",
+        "x-c200-ma-commercial-name-species-transfer",
+        "x-c200-ma-consortium-dark-transfer",
+        "x-c200-ma-cxr-shortcut",
+        "x-c200-ma-defect-endpoints",
+        "x-c200-ma-dense-shift-pretrain",
+        "x-c200-ma-discharge-data-cut",
+        "x-c200-ma-drying-yield-vs-net",
+        "x-c200-ma-eutectic-optima-by-outcome",
+        "x-c200-ma-exam-agreement-with-detector",
+        "x-c200-ma-factor-coefficient-vs-attribution",
+        "x-c200-ma-fixed-spatial-vs-route",
+        "x-c200-ma-fractionation-role",
+        "x-c200-ma-genus-nitrite-carbon",
+        "x-c200-ma-hard-gate",
+        "x-c200-ma-hdes-allows-identification",
+        "x-c200-ma-held-out-drugs-vs-prospective",
+        "x-c200-ma-image-pretrain-control",
+        "x-c200-ma-input-repair-vs-stay-prediction",
+        "x-c200-ma-instrumental-linearity",
+        "x-c200-ma-kalman-purpose",
+        "x-c200-ma-label-catalogue-vs-shot-task",
+        "x-c200-ma-label-crossname",
+        "x-c200-ma-lactic-nitrogen-carbon",
+        "x-c200-ma-lagged-input-removal",
+        "x-c200-ma-language-transfer",
+        "x-c200-ma-lasso-representation",
+        "x-c200-ma-lc-gc-independent-product-check",
+        "x-c200-ma-lc-linearity-vs-ml-score",
+        "x-c200-ma-lignin-solubility-vs-cleavage",
+        "x-c200-ma-linked-calibrated-radiation-observation",
+        "x-c200-ma-linked-carbon-fate-daylight",
+        "x-c200-ma-linked-care-sentiment-vs-utility",
+        "x-c200-ma-linked-cellulose-hold-up-enzyme",
+        "x-c200-ma-linked-code-roles",
+        "x-c200-ma-linked-coded-acceptance-investigation",
+        "x-c200-ma-linked-coded-event-to-language-output",
+        "x-c200-ma-linked-conditioned-split-kermany-adapt",
+        "x-c200-ma-linked-context-ehr-cda",
+        "x-c200-ma-linked-crystallinity-chemical-microscopy",
+        "x-c200-ma-linked-early-threshold-calibration",
+        "x-c200-ma-linked-event-kdelta-recall-paired",
+        "x-c200-ma-linked-fast-sensitivity-design-reliability",
+        "x-c200-ma-linked-frozentext-weak-reference",
+        "x-c200-ma-linked-infrared-label-coverage",
+        "x-c200-ma-linked-linear-explainer-causal-threshold",
+        "x-c200-ma-linked-methanol-fragile-condition",
+        "x-c200-ma-linked-model-finish-hospital-start",
+        "x-c200-ma-linked-multimorbidity-ontology-signal",
+        "x-c200-ma-linked-pineapple-nitrogen-assay-limit",
+        "x-c200-ma-linked-pretrain-pronostication-false",
+        "x-c200-ma-linked-pubmedbert-text-baseline",
+        "x-c200-ma-linked-quantum-protocol-transfer",
+        "x-c200-ma-linked-readmission-gb-relative-ap",
+        "x-c200-ma-linked-readmission-sign-exposure-window",
+        "x-c200-ma-linked-residual-solar-anomaly-dc",
+        "x-c200-ma-linked-risk-tuning-separation-baseline",
+        "x-c200-ma-linked-roi-retention-vs-final-ranked",
+        "x-c200-ma-linked-rules-independent-marker-external",
+        "x-c200-ma-linked-single-disorders-relative-safe",
+        "x-c200-ma-linked-template-segmentation-before-classification",
+        "x-c200-ma-lipid-class-inference",
+        "x-c200-ma-mace-auroc-vs-benefit",
+        "x-c200-ma-mapping-vs-demonstrations",
+        "x-c200-ma-matched-kaggle-protocol",
+        "x-c200-ma-mcnemar-reference",
+        "x-c200-ma-methane-versus-energy",
+        "x-c200-ma-mimo-mismatch",
+        "x-c200-ma-missing-location-vs-kernel",
+        "x-c200-ma-mobile-panels-observation",
+        "x-c200-ma-multimorbidity-endpoints",
+        "x-c200-ma-nitrogen-causality",
+        "x-c200-ma-nomogram-rank-validity",
+        "x-c200-ma-normalization-vs-risk-quantities",
+        "x-c200-ma-operating-point",
+        "x-c200-ma-overlap-loss-eval",
+        "x-c200-ma-overlap-vs-review",
+        "x-c200-ma-panel-vs-board-overlap-metric",
+        "x-c200-ma-preop-constraints",
+        "x-c200-ma-pricing-vs-hyperparameters",
+        "x-c200-ma-pulp-rate-limiter",
+        "x-c200-ma-quantum-shift-validity",
+        "x-c200-ma-reactor-prospective",
+        "x-c200-ma-repeat-stability",
+        "x-c200-ma-resnet-selection-role",
+        "x-c200-ma-reverse-cohort",
+        "x-c200-ma-screening-vs-forecasting",
+        "x-c200-ma-shorter-report-assumption",
+        "x-c200-ma-shuffle-family-results",
+        "x-c200-ma-straw-prediction-versus-measured",
+        "x-c200-ma-swarm-design-variable",
+        "x-c200-ma-three-source-structural-vs-chemical",
+        "x-c200-ma-thrombolysis-outcome-vs-label",
+        "x-c200-ma-time-vs-link-score",
+        "x-c200-ma-time-window-equivalence",
+        "x-c200-ma-tnm-definition-effect",
+        "x-c200-ma-vfa-redundancy",
+        "x-c200-ma-vif-vs-reference",
+        "x-c200-ma-virtual-patient-outcomes",
+        "x-c200-ma-wafer-unit-traceability",
+        "x-c200-ma-wash-yield-versus-concentration",
+        "x-c200-ma-wavelet-metric",
+        "x-c200-ma-yolo-extrapolation",
+        "x-c200-ma-yolo11-timing",
+        "x-c200-ms-aromatic-linkage-change",
+        "x-c200-ms-attention-delta-reviewed",
+        "x-c200-ms-cardoon-sugar-medium",
+        "x-c200-ms-catboost-stack-pr",
+        "x-c200-ms-cattail-structure-method",
+        "x-c200-ms-cloud-separate-baselines",
+        "x-c200-ms-co2-selected-photoperiod",
+        "x-c200-ms-cold-cultivation-effluent",
+        "x-c200-ms-defect-mode-family",
+        "x-c200-ms-dense-shift-subgroup",
+        "x-c200-ms-diatom-enzyme-specialization",
+        "x-c200-ms-discharge-corpus-release",
+        "x-c200-ms-exam-top-detector",
+        "x-c200-ms-fewshot-alo",
+        "x-c200-ms-gradcam-train-stage",
+        "x-c200-ms-hdes-acceptor",
+        "x-c200-ms-humidity-model",
+        "x-c200-ms-kalman-filter-position",
+        "x-c200-ms-label-agreement",
+        "x-c200-ms-label-crossname",
+        "x-c200-ms-label-provenance",
+        "x-c200-ms-label-stat",
+        "x-c200-ms-laccase-companion-activity",
+        "x-c200-ms-lactic-natural-yield",
+        "x-c200-ms-lang-fractures",
+        "x-c200-ms-light-pair-nutrients",
+        "x-c200-ms-linked-ablation-persistent-load-interval",
+        "x-c200-ms-linked-algal-genus-methane",
+        "x-c200-ms-linked-attention-improved-labels",
+        "x-c200-ms-linked-auxiliary-delignification-clock",
+        "x-c200-ms-linked-backbone-set-overlap",
+        "x-c200-ms-linked-biopolymer-assay",
+        "x-c200-ms-linked-cancer-crf-backbone",
+        "x-c200-ms-linked-case-review-time",
+        "x-c200-ms-linked-case-summary-substitute",
+        "x-c200-ms-linked-catboost-short-composite",
+        "x-c200-ms-linked-categorical-tree-grouping-grid",
+        "x-c200-ms-linked-cocoyam-design-algal-factors",
+        "x-c200-ms-linked-coding-paired-method",
+        "x-c200-ms-linked-comparator-atu-svm-score",
+        "x-c200-ms-linked-competing-ulcer-aucs",
+        "x-c200-ms-linked-corn-wash",
+        "x-c200-ms-linked-crf-baseline-relative-re",
+        "x-c200-ms-linked-cross-border-elective-lr-auc",
+        "x-c200-ms-linked-crosscountry-explainer",
+        "x-c200-ms-linked-cxr-shared-model-efficiency",
+        "x-c200-ms-linked-dialysis-latency-classifier",
+        "x-c200-ms-linked-el-deployment-choice",
+        "x-c200-ms-linked-el-lesion-feature-transfer",
+        "x-c200-ms-linked-endoglucanase-assay",
+        "x-c200-ms-linked-f1-gap",
+        "x-c200-ms-linked-fermented-stover",
+        "x-c200-ms-linked-full-xray-count",
+        "x-c200-ms-linked-fusion-classifier-thermal-data",
+        "x-c200-ms-linked-gbm-ensemble-companion",
+        "x-c200-ms-linked-grid-narrowing",
+        "x-c200-ms-linked-impression-edits",
+        "x-c200-ms-linked-instance-mask-process",
+        "x-c200-ms-linked-kaggle-image-count",
+        "x-c200-ms-linked-kalman-sampling",
+        "x-c200-ms-linked-lasso-retention",
+        "x-c200-ms-linked-llama-open-audit-rate",
+        "x-c200-ms-linked-mask-specificity",
+        "x-c200-ms-linked-message-interface",
+        "x-c200-ms-linked-neuro-terms-candidate-count",
+        "x-c200-ms-linked-operating-community",
+        "x-c200-ms-linked-overlap-span-structure",
+        "x-c200-ms-linked-phospholipid-class",
+        "x-c200-ms-linked-pressure-eutectic-hba",
+        "x-c200-ms-linked-pso-nhs-factors",
+        "x-c200-ms-linked-pulp-homogenization",
+        "x-c200-ms-linked-radiometer-bias",
+        "x-c200-ms-linked-re-f1",
+        "x-c200-ms-linked-removed-cells-energy",
+        "x-c200-ms-linked-report-section-error-delta",
+        "x-c200-ms-linked-retrieval-budget",
+        "x-c200-ms-linked-rf-sugar-targets",
+        "x-c200-ms-linked-seasonal-forest-priors-map",
+        "x-c200-ms-linked-segmentation-fps",
+        "x-c200-ms-linked-signed-rank-runs",
+        "x-c200-ms-linked-six-findings-loss",
+        "x-c200-ms-linked-six-surface-classes-controls",
+        "x-c200-ms-linked-span-four-corpora",
+        "x-c200-ms-linked-swarm-external-count",
+        "x-c200-ms-linked-swarm-readmit-f1",
+        "x-c200-ms-linked-three-latency-baseline-count",
+        "x-c200-ms-linked-untreated-group-delta",
+        "x-c200-ms-linked-vfa-acid-profile",
+        "x-c200-ms-linked-vif-range",
+        "x-c200-ms-lipid-stress-preconditioning",
+        "x-c200-ms-lipids-fuel-catalyst",
+        "x-c200-ms-llama-larger-comparator",
+        "x-c200-ms-mapping-unit",
+        "x-c200-ms-mask-addition",
+        "x-c200-ms-mimo-benchmark",
+        "x-c200-ms-needle-range-mechanism",
+        "x-c200-ms-neu-gc-generalized-gain",
+        "x-c200-ms-nitrogen-network",
+        "x-c200-ms-nomogram-external-score",
+        "x-c200-ms-particle-thermal-change",
+        "x-c200-ms-quantum-family-attention",
+        "x-c200-ms-reactor-readiness",
+        "x-c200-ms-region-holdout",
+        "x-c200-ms-regularizer-companion",
+        "x-c200-ms-report-family-time",
+        "x-c200-ms-rf-transfer",
+        "x-c200-ms-selection-categories",
+        "x-c200-ms-site-capacity-normalization",
+        "x-c200-ms-terminology",
+        "x-c200-ms-text-comparator",
+        "x-c200-ms-thrombolysis-report-count",
+        "x-c200-ms-tnm-t-range",
+        "x-c200-ms-two-window-reversal",
+        "x-c200-ms-vfa-loading-ceiling",
+        "x-c200-ms-wall-residence-time",
+        "x-c200-ms-wavelet-family-error",
+        "x-c200-ms-yolo-crossset-recall",
+        "x-c200-ms-yolo-parent-illumination",
+        "x-c200-ms-yolo-variant-precision",
+        "x-c200-ms-yolo11-parameters",
+        "x-c200-s10",
+        "x-c200-s101",
+        "x-c200-s102",
+        "x-c200-s104",
+        "x-c200-s105",
+        "x-c200-s106",
+        "x-c200-s108",
+        "x-c200-s109",
+        "x-c200-s111",
+        "x-c200-s114",
+        "x-c200-s117",
+        "x-c200-s118",
+        "x-c200-s12",
+        "x-c200-s121",
+        "x-c200-s122",
+        "x-c200-s123",
+        "x-c200-s124",
+        "x-c200-s125",
+        "x-c200-s126",
+        "x-c200-s127",
+        "x-c200-s129",
+        "x-c200-s130",
+        "x-c200-s136",
+        "x-c200-s145",
+        "x-c200-s146-period",
+        "x-c200-s147",
+        "x-c200-s149",
+        "x-c200-s154",
+        "x-c200-s161",
+        "x-c200-s165",
+        "x-c200-s166",
+        "x-c200-s167",
+        "x-c200-s17",
+        "x-c200-s170",
+        "x-c200-s171",
+        "x-c200-s173",
+        "x-c200-s174",
+        "x-c200-s177",
+        "x-c200-s179",
+        "x-c200-s18",
+        "x-c200-s180",
+        "x-c200-s181",
+        "x-c200-s184",
+        "x-c200-s186",
+        "x-c200-s187",
+        "x-c200-s188",
+        "x-c200-s189",
+        "x-c200-s190",
+        "x-c200-s20",
+        "x-c200-s25",
+        "x-c200-s3",
+        "x-c200-s42",
+        "x-c200-s44",
+        "x-c200-s47",
+        "x-c200-s50",
+        "x-c200-s6",
+        "x-c200-s73",
+        "x-c200-s75",
+        "x-c200-s78",
+        "x-c200-s86"
+      ],
+      "questions_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "schema": "comp-ret-002-v1",
+      "seed": 20261203,
+      "selected": {
+        "bm25": {
+          "bfs_depth": 5,
+          "candidates": 200,
+          "cosine": 0.8,
+          "edges": 1000,
+          "fusion_weight": 1.0,
+          "initial_entities": 10,
+          "neighbors": 50,
+          "relevance_threshold": 0.8,
+          "reranker": false,
+          "rrf_k": 60,
+          "top_k": 20
+        },
+        "dense": {
+          "bfs_depth": 5,
+          "candidates": 200,
+          "cosine": 0.8,
+          "edges": 1000,
+          "fusion_weight": 1.0,
+          "initial_entities": 10,
+          "neighbors": 50,
+          "relevance_threshold": null,
+          "reranker": true,
+          "rrf_k": 60,
+          "top_k": 20
+        },
+        "graph": {
+          "bfs_depth": 5,
+          "candidates": 200,
+          "cosine": 0.8,
+          "edges": 1000,
+          "fusion_weight": 1.0,
+          "initial_entities": 20,
+          "neighbors": 50,
+          "relevance_threshold": null,
+          "reranker": false,
+          "rrf_k": 60,
+          "top_k": 20
+        },
+        "hybrid": {
+          "bfs_depth": 5,
+          "candidates": 200,
+          "cosine": 0.8,
+          "edges": 1000,
+          "fusion_weight": 2.0,
+          "initial_entities": 10,
+          "neighbors": 50,
+          "relevance_threshold": null,
+          "reranker": false,
+          "rrf_k": 60,
+          "top_k": 20
+        },
+        "hybrid_graph": {
+          "bfs_depth": 5,
+          "candidates": 200,
+          "cosine": 0.8,
+          "edges": 1000,
+          "fusion_weight": 0.5,
+          "initial_entities": 10,
+          "neighbors": 50,
+          "relevance_threshold": null,
+          "reranker": false,
+          "rrf_k": 60,
+          "top_k": 20
+        }
+      },
+      "source_003_manifest_sha256": "a9d487e42e8a139c9486546814c4da61232860c0019e86e5262bba11bb517e93",
+      "source_003_metrics_sha256": "5be158b0de838a4e10098ebf6afd6b0f7ad29ccd28a733ca5d53f5f7f4a2bdf1",
+      "source_checkpoints_sha256": "7d77235181133834ce97f33a80a2878802a42252b8b00e92175b087f43f1ef24",
+      "source_manifest_sha256": "bc325681be13b00504376b49f343e1e3595000def342fe8c95d47c42475630cc",
+      "stage": "COMP-RET-002",
+      "supporting_sources_sha256": {
+        "comp_ret_003_graph.py": "342cb230644afaa4885fc1dde57af0694b735c3672603434929e89115e6488f1",
+        "comp_ret_003_stats.py": "8fb68d34ceb9185e985bc93a81823f6392ad2ece9297b817951465901b1a1e72",
+        "comp_ret_003_trials.py": "0963184e2503def0279391d1ff935397a76005fb337090792cf0ff8ebfca5c76",
+        "run_comp_ret_003.py": "00b3669135eeca99d1b9fb9b80512f1843c1eb3d0ac24b310d6524cbf19fc06e"
+      },
+      "torch_threads": 4
+    },
+    "question_meta": {
+      "x-c200-ma-activity-days-vs-participants": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-acute-risk-calibration": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-annotation-optional-review": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-annotation-to-evidence-layer": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-ma-aromatic-structure-vs-bonds": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-assertion-label-space": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-biomass-activity": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-carbon-fate": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-carbon-input-objective": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-cardoon-pretreatment-yield": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-catboost-geography": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-cellulose-endpoint": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-change-vs-attitude": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-ma-clahe-adjusted": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-cloud-control-vs-forecast": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-code-compat": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-codes-labels": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-commercial-name-species-transfer": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-consortium-dark-transfer": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-cxr-shortcut": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-defect-endpoints": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-dense-shift-pretrain": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-discharge-data-cut": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-drying-yield-vs-net": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-eutectic-optima-by-outcome": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-exam-agreement-with-detector": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-factor-coefficient-vs-attribution": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-fixed-spatial-vs-route": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-fractionation-role": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-genus-nitrite-carbon": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-hard-gate": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-hdes-allows-identification": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-held-out-drugs-vs-prospective": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-ma-image-pretrain-control": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-input-repair-vs-stay-prediction": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-instrumental-linearity": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-kalman-purpose": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-kalman-purpose"
+      },
+      "x-c200-ma-label-catalogue-vs-shot-task": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-label-crossname": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-lactic-nitrogen-carbon": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-lagged-input-removal": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-language-transfer": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-lasso-representation": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-lc-gc-independent-product-check": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-lc-linearity-vs-ml-score": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-lignin-solubility-vs-cleavage": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-calibrated-radiation-observation": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-carbon-fate-daylight": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-linked-care-sentiment-vs-utility": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-ma-linked-cellulose-hold-up-enzyme": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-code-roles": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-coded-acceptance-investigation": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-coded-event-to-language-output": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-conditioned-split-kermany-adapt": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-context-ehr-cda": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-crystallinity-chemical-microscopy": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-early-threshold-calibration": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-event-kdelta-recall-paired": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-fast-sensitivity-design-reliability": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-linked-fast-sensitivity-design-reliability"
+      },
+      "x-c200-ma-linked-frozentext-weak-reference": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-infrared-label-coverage": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-linear-explainer-causal-threshold": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-methanol-fragile-condition": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-model-finish-hospital-start": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-multimorbidity-ontology-signal": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-pineapple-nitrogen-assay-limit": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-pretrain-pronostication-false": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-pubmedbert-text-baseline": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-quantum-protocol-transfer": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-ma-linked-readmission-gb-relative-ap": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-readmission-sign-exposure-window": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-residual-solar-anomaly-dc": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-kalman-purpose"
+      },
+      "x-c200-ma-linked-risk-tuning-separation-baseline": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-roi-retention-vs-final-ranked": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-rules-independent-marker-external": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-linked-single-disorders-relative-safe": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-linked-template-segmentation-before-classification": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-lipid-class-inference": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-lipid-class-inference"
+      },
+      "x-c200-ma-mace-auroc-vs-benefit": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-mapping-vs-demonstrations": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-matched-kaggle-protocol": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-mcnemar-reference": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-methane-versus-energy": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-methane-versus-energy"
+      },
+      "x-c200-ma-mimo-mismatch": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-missing-location-vs-kernel": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-mobile-panels-observation": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-multimorbidity-endpoints": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-nitrogen-causality": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-linked-fast-sensitivity-design-reliability"
+      },
+      "x-c200-ma-nomogram-rank-validity": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-normalization-vs-risk-quantities": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-normalization-vs-risk-quantities"
+      },
+      "x-c200-ma-operating-point": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-overlap-loss-eval": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-overlap-vs-review": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-panel-vs-board-overlap-metric": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-preop-constraints": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-pricing-vs-hyperparameters": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-pulp-rate-limiter": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-quantum-shift-validity": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-ma-reactor-prospective": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ma-repeat-stability": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-resnet-selection-role": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-reverse-cohort": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-screening-vs-forecasting": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-shorter-report-assumption": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-shuffle-family-results": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-straw-prediction-versus-measured": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-swarm-design-variable": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-three-source-structural-vs-chemical": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-thrombolysis-outcome-vs-label": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-time-vs-link-score": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-time-window-equivalence": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-tnm-definition-effect": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-vfa-redundancy": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-vfa-redundancy"
+      },
+      "x-c200-ma-vif-vs-reference": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-virtual-patient-outcomes": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-ma-wafer-unit-traceability": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-wash-yield-versus-concentration": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ma-wavelet-metric": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-wavelet-metric"
+      },
+      "x-c200-ma-yolo-extrapolation": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ma-yolo11-timing": {
+        "category": "multi_hop_abstract",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-aromatic-linkage-change": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-attention-delta-reviewed": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-cardoon-sugar-medium": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-catboost-stack-pr": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-cattail-structure-method": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-cloud-separate-baselines": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-co2-selected-photoperiod": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ms-cold-cultivation-effluent": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-defect-mode-family": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-dense-shift-subgroup": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-diatom-enzyme-specialization": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-lipid-class-inference"
+      },
+      "x-c200-ms-discharge-corpus-release": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-exam-top-detector": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-fewshot-alo": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-gradcam-train-stage": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-hdes-acceptor": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-humidity-model": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-kalman-filter-position": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-kalman-purpose"
+      },
+      "x-c200-ms-label-agreement": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-label-crossname": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-label-provenance": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-label-stat": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-laccase-companion-activity": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-lactic-natural-yield": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-lang-fractures": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-light-pair-nutrients": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ms-linked-ablation-persistent-load-interval": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-vfa-redundancy"
+      },
+      "x-c200-ms-linked-algal-genus-methane": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-methane-versus-energy"
+      },
+      "x-c200-ms-linked-attention-improved-labels": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-auxiliary-delignification-clock": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-backbone-set-overlap": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-biopolymer-assay": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-cancer-crf-backbone": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-case-review-time": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-case-summary-substitute": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-catboost-short-composite": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-categorical-tree-grouping-grid": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-cocoyam-design-algal-factors": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-linked-fast-sensitivity-design-reliability"
+      },
+      "x-c200-ms-linked-coding-paired-method": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-comparator-atu-svm-score": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-competing-ulcer-aucs": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-corn-wash": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-crf-baseline-relative-re": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-cross-border-elective-lr-auc": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-crosscountry-explainer": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-cxr-shared-model-efficiency": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-ms-linked-dialysis-latency-classifier": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-el-deployment-choice": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-el-lesion-feature-transfer": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-endoglucanase-assay": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-f1-gap": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-fermented-stover": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-full-xray-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-fusion-classifier-thermal-data": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-gbm-ensemble-companion": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-grid-narrowing": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ms-linked-impression-edits": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-instance-mask-process": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-kaggle-image-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-kalman-sampling": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-kalman-purpose"
+      },
+      "x-c200-ms-linked-lasso-retention": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-llama-open-audit-rate": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-mask-specificity": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-message-interface": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-neuro-terms-candidate-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-operating-community": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-vfa-redundancy"
+      },
+      "x-c200-ms-linked-overlap-span-structure": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-phospholipid-class": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-lipid-class-inference"
+      },
+      "x-c200-ms-linked-pressure-eutectic-hba": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-pso-nhs-factors": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-pulp-homogenization": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-radiometer-bias": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-re-f1": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-removed-cells-energy": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-methane-versus-energy"
+      },
+      "x-c200-ms-linked-report-section-error-delta": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-retrieval-budget": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-rf-sugar-targets": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-seasonal-forest-priors-map": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-segmentation-fps": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-signed-rank-runs": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-six-findings-loss": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-six-surface-classes-controls": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-ms-linked-span-four-corpora": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-swarm-external-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-swarm-readmit-f1": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-three-latency-baseline-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-linked-untreated-group-delta": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-linked-vfa-acid-profile": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-vfa-redundancy"
+      },
+      "x-c200-ms-linked-vif-range": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-lipid-stress-preconditioning": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-lipids-fuel-catalyst": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-llama-larger-comparator": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-mapping-unit": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-mask-addition": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-mimo-benchmark": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-needle-range-mechanism": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-neu-gc-generalized-gain": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-nitrogen-network": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-linked-fast-sensitivity-design-reliability"
+      },
+      "x-c200-ms-nomogram-external-score": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-particle-thermal-change": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-quantum-family-attention": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-ms-reactor-readiness": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-ms-region-holdout": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-regularizer-companion": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-report-family-time": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-rf-transfer": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-selection-categories": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-site-capacity-normalization": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-terminology": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-text-comparator": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-thrombolysis-report-count": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-tnm-t-range": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-two-window-reversal": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-ms-vfa-loading-ceiling": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-vfa-redundancy"
+      },
+      "x-c200-ms-wall-residence-time": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-methane-versus-energy"
+      },
+      "x-c200-ms-wavelet-family-error": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-wavelet-metric"
+      },
+      "x-c200-ms-yolo-crossset-recall": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-yolo-parent-illumination": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-wavelet-metric"
+      },
+      "x-c200-ms-yolo-variant-precision": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-ms-yolo11-parameters": {
+        "category": "multi_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s10": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s101": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s101"
+      },
+      "x-c200-s102": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s102"
+      },
+      "x-c200-s104": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s104"
+      },
+      "x-c200-s105": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s105"
+      },
+      "x-c200-s106": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s106"
+      },
+      "x-c200-s108": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s108"
+      },
+      "x-c200-s109": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s109"
+      },
+      "x-c200-s111": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s111"
+      },
+      "x-c200-s114": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s114"
+      },
+      "x-c200-s117": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s117"
+      },
+      "x-c200-s118": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s118"
+      },
+      "x-c200-s12": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s121": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s121"
+      },
+      "x-c200-s122": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-kalman-purpose"
+      },
+      "x-c200-s123": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s124": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s124"
+      },
+      "x-c200-s125": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s125"
+      },
+      "x-c200-s126": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s126"
+      },
+      "x-c200-s127": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s127"
+      },
+      "x-c200-s129": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s129"
+      },
+      "x-c200-s130": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s130"
+      },
+      "x-c200-s136": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-carbon-fate"
+      },
+      "x-c200-s145": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s146-period": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s147": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s149": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s154": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-s161": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-linked-quantum-protocol-transfer"
+      },
+      "x-c200-s165": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s166": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s167": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s17": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s170": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s171": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s171"
+      },
+      "x-c200-s173": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s173"
+      },
+      "x-c200-s174": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-normalization-vs-risk-quantities"
+      },
+      "x-c200-s177": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-normalization-vs-risk-quantities"
+      },
+      "x-c200-s179": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-s18": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s18"
+      },
+      "x-c200-s180": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s181": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-s184": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s184"
+      },
+      "x-c200-s186": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s187": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-s188": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s188"
+      },
+      "x-c200-s189": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-annotation-to-evidence-layer"
+      },
+      "x-c200-s190": {
+        "category": "single_hop_specific",
+        "component": "x-c200-s190"
+      },
+      "x-c200-s20": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s25": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s3": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s42": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s44": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-assertion-label-space"
+      },
+      "x-c200-s47": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s50": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s6": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s73": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s75": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s78": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      },
+      "x-c200-s86": {
+        "category": "single_hop_specific",
+        "component": "x-c200-ma-activity-days-vs-participants"
+      }
+    },
+    "questions": 300,
+    "resources": {
+      "blas_threads": 1,
+      "torch_threads": 1,
+      "workers": 8
+    },
+    "retrieval_version": "5f5b6e0cdd0e07ee5fcd88fb50ed67141f9f1183daabf45430d62f9b3b41caf9",
+    "schema": "comp-ret-004-ofat-v1",
+    "seed": 20261203,
+    "source_ofat_manifest_sha256": "9c9902e48c15f8b8dbc1dbc903c9c2b3bf19d132ccc3933063664f85e9b39a4c",
+    "source_revision": "71508da6bb5618b213f0a28cc324b652aa8191b6"
+  },
+  "sha256": "ce08feae4e81c7ff83bfc97b36287bb04b63bc95a8d3c4a77ae8ef4cb060bc00"
+}
