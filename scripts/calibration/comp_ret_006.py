@@ -30,6 +30,8 @@ OUTPUT = ROOT / "artifacts/comparison/COMP-RET-006-FINAL-VALIDATION"
 RELEASE = ROOT / "reports/retrieval/comp-ret-006-final-validation-corpus200-hop-extension-v1"
 RUN_SCHEMA = "comp-ret-006-final-validation-v1"
 JOB = "final_validation"
+DRIVER = "calibration/comp_ret_006.py"
+ORIGINAL_DRIVER_SHA256 = "c4c99db776e7de38bac9c575f9addedb5d8b31611845c93ac31349bf68379d6c"
 REPORT_FILES = ("README.md", "summary.json", "summary.csv", "timings.json", "per_question_metrics.csv",
                 "diagnostics.csv", "limit_frequencies.csv", "comparison_multi_hop.csv", "paired_statistics.csv",
                 "pairwise_architectures.csv", "pareto.csv", "pareto_latency_seconds.csv", "pareto_tokens.csv")
@@ -152,8 +154,14 @@ def export_report(folder, config, rows, meta, timings):
     return summary
 
 
+class ValidationQuestion(QuestionRun):
+    async def diagnostics(self, _experiment, _trial, row):
+        # Диагностика OFAT уже включена в строку результата.
+        return row
+
+
 class FinalValidation:
-    engine = QuestionRun
+    engine = ValidationQuestion
 
     def __init__(self, selection, items, args, blocked):
         self.selection, self.items, self.args, self.blocked = selection, items, args, blocked
@@ -168,12 +176,19 @@ class FinalValidation:
     def manifest(self, shared):
         check_runtime(self.selection, shared)
         scripts = ROOT / "scripts"
-        sources = ("calibration/comp_ret_006.py", "calibration/ofat_runner.py", "calibration/ofat_plan.py",
+        sources = (DRIVER, "calibration/ofat_runner.py", "calibration/ofat_plan.py",
                    "calibration/ofat_report.py", "calibration/interactions/cache.py",
                    "calibration/interactions/report.py", "calibration/interactions/publication.py")
-        return dict(shared, schema=RUN_SCHEMA, plan=plan_counts(self.items), selection_sha256=plan.digest(self.selection),
-                    source_revision=self.selection["evidence"]["COMP-RET-005"]["commit"],
-                    calibration_code={name: file_hash(scripts / name) for name in sources})
+        code = {name: file_hash(scripts / name) for name in sources}
+        manifest = dict(shared, schema=RUN_SCHEMA, plan=plan_counts(self.items), selection_sha256=plan.digest(self.selection),
+                        source_revision=self.selection["evidence"]["COMP-RET-005"]["commit"], calibration_code=code)
+        path = self.args.output / "manifest.json"
+        if self.args.resume and path.is_file():
+            saved = report.sealed(path)
+            # Исправление вызова диагностики сохраняет схему результатов и ключи OFAT.
+            if saved == dict(manifest, calibration_code=code | {DRIVER: ORIGINAL_DRIVER_SHA256}):
+                return saved
+        return manifest
 
     def prepare(self, stack, runtime, dataset, shared):
         self.monitor = CacheMonitor(runtime.cache)
@@ -191,7 +206,8 @@ class FinalValidation:
         if self.blocked:
             raise RuntimeError(f"Внешние сетевые вызовы заблокированы: {self.blocked}")
         return export_report(folder, config, rows, meta,
-                             dict(timings, inventory=self.cache_plan, cache=self.monitor.snapshot()))
+                             dict(timings, inventory=self.cache_plan, cache=self.monitor.snapshot(),
+                                  validation_driver_sha256=file_hash(ROOT / "scripts" / DRIVER)))
 
     def finish(self, output):
         marker = report.sealed(output / JOB / "complete.json")

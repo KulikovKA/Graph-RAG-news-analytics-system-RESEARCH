@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +12,7 @@ from calibration import comp_ret_006 as final
 from calibration import ofat_plan as plan, ofat_report as report
 from calibration.interactions.cache import evaluator_version, retrieval_version
 from comp_ret_004_grid import ARCHITECTURES
+from comp_ret_004_retrieval import Timings
 
 
 def test_frozen_profiles_and_cache_versions():
@@ -160,3 +163,54 @@ def test_synthetic_publication_excludes_local_contexts(tmp_path, monkeypatch):
     assert final.prepare_publication(source, target, selection, items) == result
     assert not any("checkpoint" in path or path.endswith(".env") for path in result)
     assert "context_key" not in (target / final.JOB / "per_question_metrics.csv").read_text(encoding="utf-8-sig")
+
+
+def test_ofat_runner_keeps_selected_and_control_diagnostics(tmp_path, monkeypatch):
+    selection, items = final.load_selection()
+    trial = items[0]
+    control, = plan.controls((trial.method,))
+    gold = dict(question_id="q", question="synthetic", qrels={}, document_ids=[], evidence_provenance=[])
+    args = SimpleNamespace(output=tmp_path, workers=1, resume=False)
+    workflow = final.FinalValidation(selection, (trial,), args, [])
+    controls = {(trial.method, "q"): dict(key=control.key, question_id="q", diagnostics={"nodes_read": 0})}
+    runtime = SimpleNamespace(cache_identity="synthetic", timings=Timings())
+
+    def save(path, payload):
+        report.save_json(path, dict(payload=payload, sha256=plan.digest(payload)))
+
+    async def evaluate(_self, item):
+        return dict(key=item.key, question_id="q", diagnostics={"nodes_read": 1})
+
+    def export(folder, _config, rows, *_args):
+        report.save_json(folder / "summary.json", rows)
+
+    monkeypatch.setitem(sys.modules, "cgraph.comparison.storage",
+                        SimpleNamespace(checked=report.sealed, file_sha=final.file_hash, save=save))
+    monkeypatch.setattr(final.QuestionRun, "evaluate", evaluate)
+    monkeypatch.setattr(workflow, "report", export)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        final.ofat.run_job(args, runtime, [gold], pool, {"q": {}}, {"metric_version": "synthetic"},
+                           lambda: None, lambda: {"run": 1}, controls, final.JOB, (trial,), extension=workflow)
+    folder = tmp_path / final.JOB
+    result = json.loads((folder / "summary.json").read_bytes())
+    assert {row["key"]: row["diagnostics"]["nodes_read"] for row in result} == {trial.key: 1, control.key: 0}
+    assert report.sealed(folder / "complete.json")["question_configurations"] == 2
+
+
+def test_resume_preserves_original_seals_only_for_identical_plan(tmp_path):
+    selection, items = final.load_selection()
+    source = selection["evidence"]["COMP-RET-004"]["report"]
+    published = report.sealed((final.ROOT / source).parent.parent / "manifest.json")
+    shared = {key: published[key] for key in ("provenance", "retrieval_version", "metric_version", "resources")}
+    args = SimpleNamespace(output=tmp_path, resume=True)
+    workflow = final.FinalValidation(selection, items, args, [])
+    fresh = workflow.manifest(shared)
+    previous = dict(fresh, calibration_code=fresh["calibration_code"] | {final.DRIVER: final.ORIGINAL_DRIVER_SHA256})
+    path = tmp_path / "manifest.json"
+    report.save_json(path, dict(payload=previous, sha256=plan.digest(previous)))
+    assert workflow.manifest(shared) == previous
+    settings = dict(shared, resources=dict(shared["resources"], workers=4))
+    assert workflow.manifest(settings)["calibration_code"] == fresh["calibration_code"]
+    foreign = dict(previous, calibration_code=previous["calibration_code"] | {final.DRIVER: "unknown"})
+    report.save_json(path, dict(payload=foreign, sha256=plan.digest(foreign)))
+    assert workflow.manifest(shared) == fresh
