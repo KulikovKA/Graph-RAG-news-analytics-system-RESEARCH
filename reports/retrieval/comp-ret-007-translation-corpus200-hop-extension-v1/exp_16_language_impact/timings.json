@@ -1,0 +1,40 @@
+{
+  "translation_wall_seconds": 665.8289229999937,
+  "retrieval_wall_seconds": 3032.5594775000063,
+  "translation_cpu_seconds": 633.15625,
+  "retrieval_cpu_seconds": 3315.203125,
+  "translator_load_seconds": 34.52270689999568,
+  "warmup": {},
+  "memory_bytes": {
+    "reporting": 5457571840,
+    "retrieval": 5870481408,
+    "translation": 2910318592,
+    "retrieval_setup": 6182391808,
+    "semantic_proxy": 5551861760,
+    "preflight": 205824000,
+    "run": 6182391808
+  },
+  "resources": {
+    "workers": 8,
+    "torch_threads": 1,
+    "blas_threads": 1
+  },
+  "cache_bytes": 3085442968,
+  "english_cache_before_run": {
+    "question_profiles": 1800,
+    "fully_reusable_pairs": 1800,
+    "new_evaluations": 0,
+    "fully_reusable_profiles": 6,
+    "by_profile": {
+      "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae": 300,
+      "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970": 300,
+      "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a": 300,
+      "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8": 300,
+      "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64": 300,
+      "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5": 300
+    }
+  },
+  "estimate": false,
+  "fresh_latency": false,
+  "end_to_end_note": "Сумма задержек этапов, включая сохранённые значения в attributed"
+}
