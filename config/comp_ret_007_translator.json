@@ -1,0 +1,42 @@
+{
+  "schema": "comp-ret-007-translator-v1",
+  "model": "Helsinki-NLP/opus-mt-ru-en",
+  "revision": "fbd6dc73284f95536648512cc21d57f19191961a",
+  "identity_evidence": "config._name_or_path and byte-verified local Hugging Face download metadata",
+  "files_sha256": {
+    "config.json": "5ea76c78596bce8fe005ef89e00de0924bf83e5f532ce08784ff1fcefb699f5f",
+    "generation_config.json": "31cff5e74efc263ff53efac09e3e350cd462d5c8198b1136b455d63a02d8cad5",
+    "pytorch_model.bin": "535450eb5613f3cc912f9ca3e54cfef6c14d201b319c24a88faf776a65538b5d",
+    "source.spm": "745998e51ba5b058e38b7ac7765c25c43ed5c1c39cc92b27163b9b2e323c9d7c",
+    "target.spm": "16bebef1389a0b8ab452772c4e35b9e605e5713f8ac7baa71ca701394eaa086d",
+    "tokenizer_config.json": "8d826099b8c67179c83ab4ff94aff7ca7bf24ca14319cb0287b9a0b4c40b2a96",
+    "vocab.json": "33e95da3be3fa3b50169c4c46693ba2f29fbf4cb29d99044bd07d72d181fa1e9"
+  },
+  "download_etags": {
+    "config.json": "d898c2531e824fa65c1b4c29fa77f1bc05a5d2e0",
+    "generation_config.json": "73c009f373594622ab49464e9c3b4e950bc3ac2d",
+    "pytorch_model.bin": "535450eb5613f3cc912f9ca3e54cfef6c14d201b319c24a88faf776a65538b5d",
+    "source.spm": "5781b8215934ee03646a5935000a19f1233210f0",
+    "target.spm": "ee65931d442b9dbb755f640edb9f31b78c7c27ef",
+    "tokenizer_config.json": "fba9222db75e67725c66f0aad3b3c08e3e0fa091",
+    "vocab.json": "39833c62b978f23b3429c9109dc4ee88e339c2d5"
+  },
+  "main_commit": "87086e405a67a2f845d3f7e2af396e5f035d1ff3",
+  "translation_module": "src/app/integrations/translation.py",
+  "translation_module_sha256_lf": "5ceaf905dc2464d484e31c0f17217d758b74fca79c51a0fd6effda753749a021",
+  "generation": {
+    "max_input_tokens": 512,
+    "max_new_tokens": 512,
+    "default_num_beams": 4,
+    "tested_num_beams": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "do_sample": false,
+    "protected_retry": true,
+    "retry_num_beams": 1,
+    "device": "cpu"
+  }
+}
