@@ -4,7 +4,7 @@
 
 Проверяем, отличаются ли ARE на multi-hop и его сохранение относительно исходного английского при трёх промптах для одного Analyst-моделя Groq. Контроли EN и Marian beams=2/4 берутся из опубликованного COMP-RET-007 (`5dd5d96a956cda686c31bfd7e79a714e2e8cfbdb`). Ошибки перевода остаются в знаменателе. Совпадение или превосходство по ARE исследовательское на тех же 300 вопросах калибровки. Утверждённые retrieval-профили, evaluator и корпуса закреплены в совместимых опубликованных манифестах. Gold доступен только на этапе оценки. К Groq передаются исключительно закреплённый system prompt и соответствующий вопрос на русском.
 
-В checkout MAIN `87086e4` файл `config/models.yaml` указывает `ollama/gpt-oss:20b` для Analyst. В отключённом `config/groq.example.yaml` указан `openai/gpt-oss-20b`. Рабочий Groq-профиль роли Analyst пока не подтверждён. Для сетевого запуска нужен его YAML. Dry-run и estimate проверяют конфигурацию локально.
+В checkout MAIN `87086e4` файл `config/models.yaml` указывает `ollama/gpt-oss:20b` для Analyst. В отключённом `config/groq.example.yaml` указан `openai/gpt-oss-20b`. Для EXP-18 проверен отдельный локальный профиль `%USERPROFILE%\models\groq-analyst.yaml`. Он включает Groq для Analyst с моделью `openai/gpt-oss-20b`. Dry-run и estimate проверяют конфигурацию локально.
 
 ## DESIGN
 
@@ -44,11 +44,11 @@ $Cal = '.\scripts\calibration'
 $Out = 'artifacts/comparison/COMP-RET-008-GROQ-TRANSLATION'
 $Fresh = 'artifacts/comparison/COMP-RET-008-GROQ-FRESH'
 
-& $Py "$Cal\exp_18_groq_translation.py" --dry-run --output $Out
-& $Py "$Cal\exp_18_groq_translation.py" --estimate --output $Out
-
-$Cfg = Read-Host 'Абсолютный путь к рабочему YAML Groq Analyst'
+$Cfg = Join-Path $env:USERPROFILE 'models\groq-analyst.yaml'
 $Common = @('--analyst-config', $Cfg)
+& $Py "$Cal\exp_18_groq_translation.py" --dry-run --output $Out @Common
+& $Py "$Cal\exp_18_groq_translation.py" --estimate --output $Out @Common
+
 $Network = @(
   '--allow-groq',
   '--rpm', (Read-Host 'Подтверждённая квота RPM'),
@@ -72,7 +72,7 @@ $Network = @(
 & $Py "$Cal\publish_groq_translation.py" --output $Out
 ```
 
-Для запроса необходим `GROQ_API_KEY` из существующего локального окружения или файла секретов MAIN. `--phase retrieval` использует завершённые переводы и выполняется офлайн. Для resume сохраняй YAML, каталог, количество воркеров и потоки; бюджеты API можно увеличить для оставшихся попыток. При изменении промптов или контракта нужен новый каталог.
+EXP-18 ищет непустой `GROQ_API_KEY` в текущем процессе, затем в `.env` корня RESEARCH, `.env` MAIN и `.env.secrets` MAIN. `.env` исключён из Git. Corpus200 RAGAS использовал первые два источника, а инструкция запуска вводила ключ через `Read-Host -AsSecureString` в переменную текущей сессии. При проверке ни один из этих источников не содержал непустой ключ. Оператор может добавить свой ключ в `.env` RESEARCH или ввести его для текущей сессии через тот же защищённый ввод. Сетевой этап проверяет наличие ключа до записи манифеста или checkpoint. `--phase retrieval` использует завершённые переводы и выполняется офлайн. Для resume сохраняй YAML, каталог, количество воркеров и потоки. Бюджеты API можно увеличить для оставшихся попыток. При изменении промптов или контракта нужен новый каталог.
 
 ## Проверки
 

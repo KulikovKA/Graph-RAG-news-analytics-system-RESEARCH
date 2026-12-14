@@ -48,11 +48,15 @@ def env_value(path, key):
 
 
 def api_key(main):
-    for candidate in (os.getenv("GROQ_API_KEY"), env_value(main/".env", "GROQ_API_KEY"),
-                      env_value(main/".env.secrets", "GROQ_API_KEY")):
+    name = "GROQ_API_KEY"
+    candidate = (os.getenv(name) or "").strip()
+    if candidate:
+        return candidate
+    for path in (ROOT/".env", main/".env", main/".env.secrets"):
+        candidate = (env_value(path, name) or "").strip()
         if candidate:
             return candidate
-    raise ValueError("GROQ_API_KEY отсутствует в локальном окружении")
+    raise ValueError("GROQ_API_KEY отсутствует. Укажите его в текущей сессии или в .env корня RESEARCH.")
 
 
 def analyst(main, config=None):

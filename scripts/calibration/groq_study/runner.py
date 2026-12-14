@@ -92,7 +92,7 @@ def validate_api_args(args, role):
     return limits
 
 
-async def translate(args, pairs, prompts, identity, folder, signature, guard, on_translation=None):
+async def translate(args, pairs, prompts, identity, folder, signature, guard, on_translation=None, *, api_key):
     import httpx
     from cgraph.comparison.storage import save
     from tqdm import tqdm
@@ -103,7 +103,6 @@ async def translate(args, pairs, prompts, identity, folder, signature, guard, on
            for pair in pairs for prompt in prompts.values()):
         raise ValueError("TPM ниже резерва одного запроса. Проверьте квоту до запуска.")
     groq, runtime, translation, inference = provider.main_modules(args.translator_main)
-    key = provider.api_key(args.translator_main)
     disk = DiskCache(folder/"groq_cache.sqlite", Timings(), namespace=SCHEMA+":")
     ledger = folder/"api_usage.json"
     jobs = [(pair, mode) for pair in pairs for mode in provider.MODES]
@@ -111,7 +110,7 @@ async def translate(args, pairs, prompts, identity, folder, signature, guard, on
     try:
         async with httpx.AsyncClient(base_url="https://api.groq.com", trust_env=False,
                                      timeout=limits.timeout) as client:
-            adapter = provider.build_provider(client,groq,runtime,role=role,key=key,limits=limits,
+            adapter = provider.build_provider(client,groq,runtime,role=role,key=api_key,limits=limits,
                                               ledger=ledger,identity=digest(identity))
             with tqdm(total=len(jobs),desc="Groq RU->EN",unit="запрос") as bar:
                 async def work(pair, mode):
@@ -279,7 +278,7 @@ def retrieve(args, folder, runtime, pairs, profiles, translations, previous, mar
     return result
 
 
-async def continuous(args, folder, runtime, pairs, profiles, archived, identity, version, signature, guard):
+async def continuous(args, folder, runtime, pairs, profiles, archived, identity, version, signature, guard, *, api_key):
     from cgraph.comparison.storage import save
     from tqdm import tqdm
 
@@ -312,7 +311,7 @@ async def continuous(args, folder, runtime, pairs, profiles, archived, identity,
             measured[qid,mode] = rows
             bar.update(len(rows))
 
-        translations = await translate(args,pairs,provider.prompts(),identity,folder,signature,guard,consume)
+        translations = await translate(args,pairs,provider.prompts(),identity,folder,signature,guard,consume,api_key=api_key)
     result = {key:[] for key in ("rows","embedding_overlap","entity_overlap","path_overlap")}
     for pair in pairs:
         qid = pair["question_id"]
@@ -324,7 +323,7 @@ async def continuous(args, folder, runtime, pairs, profiles, archived, identity,
     return result, translations
 
 
-def execute(args, pairs, data_manifest, profiles, identity, archived, marian, controls_manifest):
+def execute(args, pairs, data_manifest, profiles, identity, archived, marian, controls_manifest, *, api_key):
     from cgraph.comparison.storage import save
     from filelock import FileLock
     import torch
@@ -370,7 +369,7 @@ def execute(args, pairs, data_manifest, profiles, identity, archived, marian, co
             return rss
         if args.phase == "translation":
             phase[0] = "translation"
-            asyncio.run(translate(args,pairs,provider.prompts(),identity,folder,signature,guard))
+            asyncio.run(translate(args,pairs,provider.prompts(),identity,folder,signature,guard,api_key=api_key))
             return 0
         continuous_latency = args.phase == "fresh-latency"
         rows = None if continuous_latency else translations_for_retrieval(folder,signature,pairs)
@@ -395,7 +394,7 @@ def execute(args, pairs, data_manifest, profiles, identity, archived, marian, co
         cpu_start = process_time()
         if continuous_latency:
             result, rows = asyncio.run(continuous(args,folder,runtime,pairs,profiles,archived,identity,
-                                                  version,signature,guard))
+                                                  version,signature,guard,api_key=api_key))
         else:
             result = retrieve(args,folder,runtime,pairs,profiles,rows,archived,marian,version,signature,guard)
         timings = dict(pipeline_wall_seconds=perf_counter()-start,pipeline_cpu_seconds=process_time()-cpu_start,
@@ -430,8 +429,10 @@ def main(argv=None):
                          ensure_ascii=False,indent=2),flush=True)
         if args.dry_run or args.estimate:
             return 0
+        api_key = None
         if args.phase != "retrieval":
             validate_api_args(args,role)
+            api_key = provider.api_key(args.translator_main)
         ofat.paths(args)
         if any(args.output.is_relative_to(path.resolve()) for path in (
                 core.OUTPUT,ROOT/"artifacts/comparison/COMP-RET-004-OFAT",args.translator_main)):
@@ -448,7 +449,7 @@ def main(argv=None):
         print("ПРЕДУПРЕЖДЕНИЕ: EXP-18 МОЖЕТ ПОТРЕБОВАТЬ ВРЕМЯ, RAM, МЕСТО НА ДИСКЕ И БЮДЖЕТ API.",
               file=sys.stderr,flush=True)
         with ofat.base.quiet_empty_context_warning():
-            return execute(args,pairs,data,profiles,identity,archived,marian,ctrl)
+            return execute(args,pairs,data,profiles,identity,archived,marian,ctrl,api_key=api_key)
     except KeyboardInterrupt:
         print("Прервано. Для продолжения укажите --resume.",file=sys.stderr)
         return 130

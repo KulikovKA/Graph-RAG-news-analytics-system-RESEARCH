@@ -77,6 +77,37 @@ def test_dry_run_and_estimate_never_use_network(tmp_path, monkeypatch, capsys):
     assert not list(tmp_path.iterdir())
 
 
+def test_key_sources_and_empty_fallback(tmp_path, monkeypatch):
+    research, main = tmp_path/"research", tmp_path/"main"
+    research.mkdir()
+    main.mkdir()
+    monkeypatch.setattr(provider,"ROOT",research)
+    monkeypatch.delenv("GROQ_API_KEY",raising=False)
+    with pytest.raises(ValueError,match=r"\.env корня RESEARCH"):
+        provider.api_key(main)
+    (main/".env.secrets").write_text("GROQ_API_KEY=main-test-value\n",encoding="utf-8")
+    assert provider.api_key(main) == "main-test-value"
+    (research/".env").write_text('export GROQ_API_KEY="research-test-value"\n',encoding="utf-8-sig")
+    assert provider.api_key(main) == "research-test-value"
+    monkeypatch.setenv("GROQ_API_KEY","  ")
+    assert provider.api_key(main) == "research-test-value"
+    monkeypatch.setenv("GROQ_API_KEY"," session-test-value ")
+    assert provider.api_key(main) == "session-test-value"
+
+
+def test_missing_key_creates_no_run_files(tmp_path, monkeypatch, capsys):
+    def missing_key(_):
+        raise ValueError("GROQ_API_KEY missing")
+
+    monkeypatch.setattr(provider,"analyst",lambda *_: ROLE)
+    monkeypatch.setattr(provider,"api_key",missing_key)
+    result = runner.main(["--output",str(tmp_path),"--allow-groq","--rpm","1","--tpm","5000",
+                          "--max-api-tokens","5000","--max-cost-usd","1"])
+    assert result == 1
+    assert "GROQ_API_KEY missing" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
 def response(translation="How does COPD affect the metrics at 20 mg?",finish="stop"):
     return httpx.Response(200,json={"model":"openai/gpt-oss-20b","choices":[{"finish_reason":finish,
         "message":{"role":"assistant","content":json.dumps({"translation":translation}),"reasoning":"not in output"}}],
@@ -202,7 +233,7 @@ def test_continuous_latency_fanout_and_resume(tmp_path, monkeypatch):
             row = reuse.failed_row(gold,trial,None,"ok")
             return dict(row,context_key="context")
 
-    async def translate(_args,pairs,_prompts,_identity,_folder,_signature,_guard,consume):
+    async def translate(_args,pairs,_prompts,_identity,_folder,_signature,_guard,consume,*,api_key):
         rows = [dict(mode=mode,translated_en="What changed?",api_seconds=0.1) for mode in provider.MODES]
         for row in rows:
             await consume(pairs[0],row["mode"],row,perf_counter())
@@ -215,11 +246,11 @@ def test_continuous_latency_fanout_and_resume(tmp_path, monkeypatch):
                      for trial in profiles for mode in controls.BASELINES]
     args = SimpleNamespace(workers=2)
     values = (args,tmp_path,runtime,[pair],profiles,controls_rows,{}, "v1","signature",lambda:None)
-    result,_ = asyncio.run(runner.continuous(*values))
+    result,_ = asyncio.run(runner.continuous(*values,api_key="test-only"))
     assert len(result["rows"])==36 and len(calls)==18
     assert all(row["timing"]["fresh_end_to_end_wall_seconds"]>=0
                for row in result["rows"] if row["mode"] in provider.MODES)
-    assert asyncio.run(runner.continuous(*values))[0]==result and len(calls)==18
+    assert asyncio.run(runner.continuous(*values,api_key="test-only"))[0]==result and len(calls)==18
 
 
 def test_synthetic_plot_exports_all_formats(tmp_path):
