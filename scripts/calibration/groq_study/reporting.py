@@ -8,16 +8,16 @@ import numpy as np
 
 from calibration import ofat_report as report
 from calibration.translation_study import core, reporting as multilingual
-from . import controls, provider
+from . import controls, design, provider
 
 
 PRIMARY = "all_required_evidence"
 
 
-def paired(rows, meta):
+def paired(rows, meta, labels=provider.MODES):
     observed = {(row["question_id"],row["method"],row["mode"]): report.values(row) for row in rows}
-    pairs = [*[(anchor, mode) for anchor in (controls.MARIAN_2,controls.MARIAN_4) for mode in provider.MODES],
-             *combinations(provider.MODES,2)]
+    pairs = [*[(anchor, mode) for anchor in (controls.MARIAN_2,controls.MARIAN_4) for mode in labels],
+             *combinations(labels,2)]
     result = []
     methods = sorted({row["method"] for row in rows})
     for group,(ids,inds,weights,components) in report.build_draws(meta).items():
@@ -49,6 +49,7 @@ def translation_metrics(translations, pairs, main, embeddings):
         out = row["translated_en"]
         formal = core.formal_scores(ref,out,main) if out is not None else {}
         records.append(dict(question_id=qid,mode=mode,question_type=source[qid]["question_type"],
+                            model_id=row["model_id"],prompt_id=row["prompt_id"],
                             chrf=core.chrf(ref,out),exact_match=float(ref==out),
                             semantic_similarity=by_embedding.get((qid,mode),{}).get("cosine"),
                             terminology_formal=formal.get("abbreviations_formulas_formal"),
@@ -77,11 +78,11 @@ def macro(summary):
             for (mode,group),values in grouped.items()]
 
 
-def translation_aggregate(records, translations, pairs, meta):
+def translation_aggregate(records, translations, pairs, meta, *, labels=provider.MODES):
     qs = {r["question_id"]:r["question_en"] for r in pairs}
     texts = {(r["question_id"],r["mode"]):r["translated_en"] for r in translations}
     out = []
-    for mode in provider.MODES:
+    for mode in labels:
         for cohort in report.COHORTS:
             rows = [r for r in records if r["mode"] == mode and cohort in report.cohorts(meta[r["question_id"]])]
             if not rows:
@@ -104,6 +105,30 @@ def translation_aggregate(records, translations, pairs, meta):
                                                        if bundle["estimated_cost_usd"] is not None else None)
             out.append(bundle)
     return out
+
+
+def cells(rows,meta):
+    baseline = {(row["question_id"],row["method"]):row["metrics"][PRIMARY]
+                for row in rows if row["mode"] == core.EN}
+    assigned = {(row["question_id"],row["method"],row["model_id"],row["prompt_id"]):row["metrics"][PRIMARY]
+                for row in rows if row.get("model_id")}
+    results = []
+    for group,(ids,indices,weights,_) in report.build_draws(meta).items():
+        if not ids:
+            continue
+        for model,prompt,method in sorted({key[2:]+(key[1],) for key in assigned}):
+            scores = np.asarray([assigned.get((qid,method,model,prompt),np.nan) for qid in ids])
+            ref = np.asarray([baseline[qid,method] for qid in ids])
+            selected = np.isfinite(scores)
+            if not selected.any():
+                continue
+            low,high = report.interval(weights,indices,scores,selected)
+            delta_low,delta_high = report.interval(weights,indices,scores-ref,selected)
+            are,en = float(scores[selected].mean()),float(ref[selected].mean())
+            results.append(dict(model_id=model,prompt_id=prompt,method=method,group=group,n=int(selected.sum()),
+                 are=are,ci_low=low,ci_high=high,control_are=en,delta_are=are-en,delta_ci_low=delta_low,
+                 delta_ci_high=delta_high,retention=are/en if en else None))
+    return results
 
 
 def frontier(macros, translations, latency=None):
@@ -214,10 +239,24 @@ def export(folder, manifest, result, translations, meta, timings, pairs, main, m
             values = successful[row["method"],row["mode"],row["group"]]
             row.update(successful_n=len(values),successful_are=mean(values) if values else None)
     differences.extend(paired(result["rows"],meta))
+    model_modes = (*controls.BASELINES,*design.MODELS)
+    model_rows = [dict(row,mode=row.get("model_id") or row["mode"]) for row in result["rows"]]
+    model_cfg = dict(cfg,spec=dict(modes=model_modes))
+    model_summary,model_pairs = multilingual.architecture_summary(model_cfg,model_rows,meta)
+    model_pairs.extend(paired(model_rows,meta,design.MODELS))
+    model_cells = cells(result["rows"],meta)
     macro_rows = macro(summary)
     _,_,translation,_ = main_modules(main)
     tr_metrics = translation_metrics(translations,pairs,translation,result["embedding_overlap"])
     tr_summary = translation_aggregate(tr_metrics,translations,pairs,meta)
+    model_translation = translation_aggregate(
+        [dict(row,mode=row["model_id"]) for row in tr_metrics],
+        [dict(row,mode=row["model_id"]) for row in translations],pairs,meta,labels=design.MODELS)
+    cell_labels = tuple(f"{model} · {prompt}" for model in design.MODELS for prompt in ("P1","P2","P3"))
+    cell_translation = translation_aggregate(
+        [dict(row,mode=f"{row['model_id']} · {row['prompt_id']}") for row in tr_metrics],
+        [dict(row,mode=f"{row['model_id']} · {row['prompt_id']}") for row in translations],
+        pairs,meta,labels=cell_labels)
     measured = defaultdict(list)
     for row in summary:
         if (row["metric"] == "fresh_end_to_end_wall_seconds" and row["group"] == "multi_hop"
@@ -229,7 +268,8 @@ def export(folder, manifest, result, translations, meta, timings, pairs, main, m
                                                 "known_estimated_cost","unknown_usage_attempts","reserved_cost")},
                  actual_invoice_usd=None,
                  estimated_total_usd=None if ledger["unknown_usage_attempts"] else ledger["known_estimated_cost"],
-                 currency="USD",tariff=provider.PRICE, per_prompt_estimates=tr_summary,
+                 currency="USD",tariff=design.TARIFFS, per_prompt_estimates=tr_summary,
+                 per_model_estimates=model_translation,
                  observed_reasoning_tokens=sum(r["reasoning_tokens"] or 0 for r in translations if not r["cache_hit"]),
                  responses_with_reasoning_tokens=sum(r["reasoning_tokens"] is not None for r in translations
                                                      if not r["cache_hit"]),
@@ -248,28 +288,40 @@ def export(folder, manifest, result, translations, meta, timings, pairs, main, m
     report.save_json(folder/"summary.json",dict(experiment="EXP-18",independent_holdout=False,exploratory=True,
                                                 bootstrap=dict(samples=2000,seed=20261203,confidence=.95,unit="source_component"),
                                                 summary=summary,macro=macro_rows,translations=tr_summary,
+                                                model_summary=model_summary,model_macro=macro(model_summary),
+                                                model_comparisons=model_pairs,model_prompt_cells=model_cells,
+                                                translations_by_model=model_translation,translations_by_cell=cell_translation,
                                                 comparisons=differences,pareto=fronts))
     flat = [dict(question_id=row["question_id"],method=row["method"],mode=row["mode"],status=row["status"],
                  error_code=row["error_code"],published_control=row["mode"] in controls.BASELINES,
+                 model_id=row.get("model_id"),prompt_id=row.get("prompt_id"),
                  **row["metrics"],**{k:v for k,v in row["timing"].items() if k not in row["metrics"]})
             for row in result["rows"]]
     diagnostics = [dict(question_id=row["question_id"],method=row["method"],mode=row["mode"],
+                        model_id=row.get("model_id"),prompt_id=row.get("prompt_id"),
                         **row["diagnostics"],**stage) for row in result["rows"] for stage in row["stages"] or [{}]]
     for filename, rows, columns in (
             ("per_question_metrics.csv",flat,None),("diagnostics.csv",diagnostics,None),
             ("embedding_overlap.csv",result["embedding_overlap"],None),
             ("entity_overlap.csv",result["entity_overlap"],None),("path_overlap.csv",result["path_overlap"],None),
             ("translation_metrics.csv",tr_metrics,None),("summary.csv",summary,None),
+            ("model_summary.csv",model_summary,None),("model_pairwise.csv",model_pairs,None),
+            ("model_prompt_cells.csv",model_cells,None),("model_prompt_translation.csv",cell_translation,None),
             ("limit_frequencies.csv",limit_frequencies,None),
             ("pairwise_statistics.csv",differences,None),("pareto.csv",fronts,["mode","objective","value","macro_are","pareto"])):
         report.write_csv(folder/filename,rows,columns)
     report.write_csv(folder/"translation_errors.csv",[
-        dict(question_id=r["question_id"],mode=r["mode"],status=r["status"],finish_reason=r["finish_reason"],
+        dict(question_id=r["question_id"],mode=r["mode"],model_id=r["model_id"],prompt_id=r["prompt_id"],
+             status=r["status"],finish_reason=r["finish_reason"],
              remaining_cyrillic=r["remaining_cyrillic"],potential_false_rejection=r["potential_false_rejection"],
              semantic_review_status="unreviewed") for r in translations])
     rendered = charts(folder,summary,tr_summary,translations,result,fronts,MODES)
+    rendered.extend("by_model/"+path for path in charts(folder/"by_model",model_summary,model_translation,translations,
+                    dict(rows=model_rows,embedding_overlap=[],entity_overlap=[],path_overlap=[]),[],model_modes))
     text = ["# COMP-RET-008 · Groq RU → EN","",
             "Оценка на калибровочных вопросах. Ошибки перевода остаются в знаменателе ARE.",
+            "Latin square, 100 назначенных вопросов на ячейку. Каждая ячейка сравнивается с EN на тех же вопросах.",
+            "В отчёте по моделям отдельно показан GPT-OSS-20B, выбранный для Analyst.",
             "Сводный ARE — равновзвешенное среднее по архитектурам. Bootstrap-интервалы exploratory.",
             "Вероятные ложные отклонения ХОБЛ → COPD показаны отдельно. Формальные метрики не проверяют смысл.",
             "Фактические счета отсутствуют. Стоимость оценена по публичному тарифу и доступным токенам.",

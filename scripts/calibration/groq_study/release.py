@@ -17,11 +17,13 @@ from calibration.retrieval_profiles import load_frozen_profiles
 from . import controls, reporting, runner
 
 
-DESTINATION = runner.ROOT / "reports/retrieval/comp-ret-008-groq-translation-corpus200-hop-extension-v1"
+DESTINATION = runner.ROOT / "reports/retrieval/comp-ret-008-groq-latin-corpus200-hop-extension-v1"
 FILES = ("configuration.json", "manifest.json", "complete.json", "translations.jsonl", "translation_metrics.csv",
          "translation_errors.csv", "per_question_metrics.csv", "embedding_overlap.csv", "entity_overlap.csv",
          "path_overlap.csv", "summary.csv", "summary.json", "pairwise_statistics.csv", "diagnostics.csv",
-         "timings.json", "api_usage.json", "costs.json", "limit_frequencies.csv", "pareto.csv", "README.md")
+         "timings.json", "api_usage.json", "costs.json", "limit_frequencies.csv", "pareto.csv", "README.md",
+         "assignments.json","quota_usage.json","model_summary.csv","model_pairwise.csv","model_prompt_cells.csv",
+         "model_prompt_translation.csv")
 
 
 def verified(output):
@@ -33,10 +35,14 @@ def verified(output):
             or marker["signature"] != digest(manifest) or marker["observations"] != 10800):
         raise ValueError("Для публикации нужен полный проверенный прогон EXP-18")
     required = set(FILES)-{"complete.json"}
-    formats = {ext:{p.stem for p in (output/"plots").iterdir() if p.suffix==ext} for ext in publication.PLOT_SUFFIXES}
-    if not formats[".png"] or formats[".png"] != formats[".svg"] or formats[".png"] != formats[".pdf"]:
-        raise ValueError("Неполный комплект графиков")
-    required.update(f"plots/{stem}{ext}" for ext,stems in formats.items() for stem in stems)
+    if digest(sealed(output/"assignments.json")) != manifest["assignment_sha256"]:
+        raise ValueError("Манифест назначений повреждён")
+    for location in ("plots","by_model/plots"):
+        formats = {ext:{p.stem for p in (output/location).iterdir() if p.suffix==ext}
+                   for ext in publication.PLOT_SUFFIXES}
+        if not formats[".png"] or formats[".png"] != formats[".svg"] or formats[".png"] != formats[".pdf"]:
+            raise ValueError("Неполный комплект графиков")
+        required.update(f"{location}/{stem}{ext}" for ext,stems in formats.items() for stem in stems)
     if not required <= marker["files_sha256"].keys():
         raise ValueError("Файлы отсутствуют в маркере")
     for fn in required:
@@ -95,7 +101,7 @@ def prepare(output, destination):
                 allowed = {"question_id","question_type","mode","status","cache_hit","potential_false_rejection",
                            "remaining_cyrillic","api_seconds","requests","retries","rate_limit_errors","input_tokens",
                            "output_tokens","reasoning_tokens","estimated_cost_usd","finish_reason","system_fingerprint",
-                           "quota_wait_seconds","model_id"}
+                           "quota_wait_seconds","model_id","prompt_id","generation","rate_limit_headers"}
                 atomic_bytes(stage/name,runner.reuse.jsonl_bytes({k:v for k,v in row.items() if k in allowed}
                                                                   for row in jsonl(src)))
             else:

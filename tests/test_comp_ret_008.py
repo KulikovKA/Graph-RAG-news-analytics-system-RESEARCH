@@ -1,4 +1,5 @@
 import asyncio
+from collections import Counter
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -12,7 +13,8 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 
 from calibration import ofat_runner
-from calibration.groq_study import controls, overlap, provider, reporting, runner
+from calibration.groq_study import controls, design, overlap, provider, reporting, runner
+from calibration.groq_study.quota import DailyQuota, Deferred, Quotas, round_robin
 from calibration.ofat_plan import digest
 from calibration.ofat_report import save_json
 from calibration.retrieval_profiles import load_frozen_profiles
@@ -93,10 +95,15 @@ def test_key_sources_and_empty_fallback(tmp_path, monkeypatch):
     assert provider.api_key(main) == "research-test-value"
     monkeypatch.setenv("GROQ_API_KEY"," session-test-value ")
     assert provider.api_key(main) == "session-test-value"
+    with pytest.raises(ValueError,match="неверный формат"):
+        provider.api_key(main,research_only=True)
+    (research/".env").write_text("GROQ_API_KEY=gsk_synthetic_fixture\n",encoding="utf-8")
+    assert provider.api_key(main,research_only=True) == "gsk_synthetic_fixture"
 
 
 def test_missing_key_creates_no_run_files(tmp_path, monkeypatch, capsys):
-    def missing_key(_):
+    def missing_key(_,**kwargs):
+        assert kwargs["research_only"]
         raise ValueError("GROQ_API_KEY missing")
 
     monkeypatch.setattr(provider,"analyst",lambda *_: ROLE)
@@ -179,13 +186,104 @@ def test_unknown_format_and_cache_resume(tmp_path):
     result=mock_run(tmp_path,lambda _:bad)
     assert result["status"]=="format_error" and result["raw_translation"] is None
     path=tmp_path/"translations.jsonl"
-    rows=[dict(question_id="q",mode=mode,temporary=False) for mode in provider.MODES]
+    pairs = [dict(question_id="q",question_type="test")]
+    rows=[dict(row,temporary=False) for row in design.assignments(pairs)]
     path.write_bytes(reuse.jsonl_bytes(rows))
     stamp=dict(signature="s",records=3,translations_sha256=runner.file_hash(path))
     save_json(tmp_path/"translation_complete.json",{"payload":stamp,"sha256":digest(stamp)})
-    assert runner.translations_for_retrieval(tmp_path,"s",[{"question_id":"q"}])==rows
+    assert runner.translations_for_retrieval(tmp_path,"s",pairs)==rows
     with pytest.raises(ValueError):
-        runner.translations_for_retrieval(tmp_path,"other",[{"question_id":"q"}])
+        runner.translations_for_retrieval(tmp_path,"other",pairs)
+
+
+def test_latin_assignment_is_stratified_and_keys_include_model():
+    pairs=source_pairs()
+    matrix=design.assignments(pairs)
+    assert design.assignments(list(reversed(pairs)))==matrix
+    assert len(matrix)==900
+    assert set(Counter((r["model_id"],r["prompt_id"]) for r in matrix).values())=={100}
+    sizes=Counter((r["question_type"],r["model_id"],r["prompt_id"]) for r in matrix)
+    assert sizes["single_hop_specific",design.MODELS[0],"P1"]==20
+    for row in pairs:
+        jobs=[job for job in matrix if job["question_id"]==row["question_id"]]
+        assert {j["mode"] for j in jobs}==set(provider.MODES)
+        assert {j["model_id"] for j in jobs}==set(design.MODELS)
+    job=matrix[0]
+    assert runner.translation_key("тест",job,{}) != runner.translation_key("тест",dict(job,model_id=design.MODELS[1]),{})
+
+
+def test_model_prices_qwen_format_and_catalog(tmp_path):
+    async def work():
+        groq,runtime,translation,inference=provider.main_modules(core.MAIN)
+        args=runner.parser().parse_args(["--independent-quotas"])
+        requests=[]
+
+        def handler(request):
+            requests.append(request.method)
+            if request.method=="GET":
+                return httpx.Response(200,json={"data":[{"id":model} for model in design.MODELS]})
+            body=json.loads(request.content)
+            assert body["model"]==design.MODELS[2]
+            assert body["reasoning_format"]=="hidden" and "include_reasoning" not in body
+            payload=response().json()
+            payload["model"]=design.MODELS[2]
+            return httpx.Response(200,json=payload)
+
+        with Quotas(tmp_path,args) as quota:
+            async with httpx.AsyncClient(base_url="https://api.groq.com",transport=httpx.MockTransport(handler)) as client:
+                await runner.verify_available(client,"test-only")
+                limits=provider.Limits(1,10,8000,1200,3000000,Decimal("1"),2,3)
+                adapter=provider.build_provider(client,groq,runtime,role=ROLE,key="test-only",limits=limits,
+                    ledger=tmp_path/"ledger.json",identity="latin-test",quota=quota)
+                row=await provider.one_translation(adapter,translation,inference,provider.prompts()[MODE],
+                    QUESTION,MODE,"k",model=design.MODELS[2],quota=quota)
+                assert Decimal(row["estimated_cost_usd"])==Decimal("0.000088")
+                assert requests==["GET","POST"]
+    asyncio.run(work())
+
+
+def test_unavailable_catalog_model_stops_before_translation():
+    async def work():
+        def handler(request):
+            assert request.method=="GET"
+            return httpx.Response(200,json={"data":[{"id":model} for model in design.MODELS[:2]]})
+        async with httpx.AsyncClient(base_url="https://api.groq.com",transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(RuntimeError,match=design.MODELS[2]):
+                await runner.verify_available(client,"test-only")
+    asyncio.run(work())
+
+
+def test_cell_retention_uses_matched_control_questions():
+    meta = {"a":{"category":"multi_hop_specific","component":"d1"},
+            "b":{"category":"multi_hop_specific","component":"d2"}}
+    rows = [dict(question_id=q,method="bm25",mode=core.EN,metrics={reporting.PRIMARY:float(q=="a")})
+            for q in meta]
+    rows.append(dict(question_id="a",method="bm25",mode=MODE,model_id=design.MODELS[0],prompt_id="P1",
+                    metrics={reporting.PRIMARY:1.0}))
+    row=next(row for row in reporting.cells(rows,meta) if row["group"]=="multi_hop")
+    assert row["n"]==1 and row["control_are"]==1 and row["retention"]==1
+
+
+def test_round_robin_keeps_other_models_and_persists_429(tmp_path):
+    args=runner.parser().parse_args(["--independent-quotas"])
+    now=1000
+    a,b,_=design.MODELS
+    completed=[]
+    response=httpx.Response(429,headers={"retry-after":"3600","x-ratelimit-remaining-requests":"0",
+                                       "x-ratelimit-reset-requests":"1h","x-ratelimit-limit-requests":"100"})
+    with Quotas(tmp_path,args,clock=lambda:now) as quota:
+        async def work(model):
+            attempts=quota.reserve(model,100)
+            quota.finish(attempts,response if model==a else None)
+            if model==a:
+                raise Deferred("test")
+            completed.append(model)
+        with pytest.raises(DailyQuota):
+            asyncio.run(round_robin({a:[a],b:[b]},lambda job:quota.blocks(job,100),work,clock=lambda:now))
+    with Quotas(tmp_path,args,clock=lambda:now) as quota:
+        assert quota.blocks(a,100)
+        assert not quota.blocks(b,100)
+    assert completed==[b]
 
 
 def test_overlap_and_paired_denominator():

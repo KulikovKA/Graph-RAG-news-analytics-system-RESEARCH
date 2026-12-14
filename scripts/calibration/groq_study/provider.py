@@ -17,6 +17,7 @@ from calibration.interactions.cache import file_hash
 from calibration.ofat_plan import digest
 from calibration.ofat_report import save_json, sealed
 from calibration.translation_study.core import ROOT
+from . import design
 
 
 EXPECTED_MODEL = "openai/gpt-oss-20b"
@@ -47,16 +48,19 @@ def env_value(path, key):
     return None
 
 
-def api_key(main):
+def api_key(main, *, research_only=False):
     name = "GROQ_API_KEY"
-    candidate = (os.getenv(name) or "").strip()
+    candidate = "" if research_only else (os.getenv(name) or "").strip()
     if candidate:
         return candidate
-    for path in (ROOT/".env", main/".env", main/".env.secrets"):
+    paths = (ROOT/".env",) if research_only else (ROOT/".env",main/".env",main/".env.secrets")
+    for path in paths:
         candidate = (env_value(path, name) or "").strip()
         if candidate:
+            if research_only and not re.fullmatch(r"gsk_[A-Za-z0-9_-]+",candidate):
+                raise ValueError("GROQ_API_KEY в RESEARCH .env имеет неверный формат для Groq.")
             return candidate
-    raise ValueError("GROQ_API_KEY отсутствует. Укажите его в текущей сессии или в .env корня RESEARCH.")
+    raise ValueError("GROQ_API_KEY отсутствует. Добавьте ключ Groq в .env корня RESEARCH.")
 
 
 def analyst(main, config=None):
@@ -99,6 +103,8 @@ def adapter_identity(main, role):
     if policy != local["translation_module_sha256_lf"]:
         raise ValueError("Политика MAIN отличается от COMP-RET-007")
     return dict(adapter=ABI, provider="groq", role=role, generation=PARAMS, output_schema=SCHEMA,
+                models={model:design.generation(model) for model in design.MODELS},
+                tariffs=design.TARIFFS,
                 validation_policy_sha256=policy, prompts={key: digest(value) for key,value in prompts().items()},
                 main_provider_sha256=file_hash(main/"src/app/integrations/groq.py"))
 
@@ -107,9 +113,9 @@ def cache_key(text, mode, identity):
     return digest([text, "ru-en", mode, identity])
 
 
-def request_bound(text, prompt):
+def request_bound(text, prompt, model=EXPECTED_MODEL):
     # Верхний резерв по UTF-8 плюс запас на шаблон сообщений, а не измеренные токены.
-    before_transport = {"model": EXPECTED_MODEL, "messages": [
+    before_transport = {"model": model, "messages": [
         {"role": "system", "content": prompt}, {"role": "user", "content": text}],
         "max_completion_tokens": 512, "stream": False, "reasoning_effort": "low",
         "response_format": {"type": "json_schema", "json_schema": {
@@ -117,11 +123,12 @@ def request_bound(text, prompt):
     return len(json.dumps(before_transport, ensure_ascii=False, allow_nan=False).encode()) + 512 + 512
 
 
-def estimated_usd(input_tokens, output_tokens):
+def estimated_usd(input_tokens, output_tokens, model=EXPECTED_MODEL):
     if input_tokens is None or output_tokens is None:
         return None
-    return (Decimal(PRICE["input_per_million"])*input_tokens +
-            Decimal(PRICE["output_per_million"])*output_tokens) / Decimal(1_000_000)
+    price = design.TARIFFS[model]
+    return (Decimal(price["input_per_million"])*input_tokens +
+            Decimal(price["output_per_million"])*output_tokens) / Decimal(1_000_000)
 
 
 class RollingLimit:
@@ -177,7 +184,7 @@ def main_modules(main):
     return groq, groq_runtime, translation, inference
 
 
-def build_provider(client, groq, runtime, *, role, key, limits, ledger, identity):
+def build_provider(client, groq, runtime, *, role, key, limits, ledger, identity, quota=None):
     """Использует transport/retry/budget GroqProvider и дополняет тело запроса."""
     limits.check()
     limiter = RollingLimit(limits.rpm, limits.tpm)
@@ -203,8 +210,7 @@ def build_provider(client, groq, runtime, *, role, key, limits, ledger, identity
 
     class TranslatorProvider(groq.GroqProvider):
         async def _request(self, body, price, input_reserve, output_reserve, aborted):
-            extras = {"temperature": 0, "top_p": 1, "n": 1, "include_reasoning": False}
-            actual = dict(body, **extras)
+            actual = dict(body, **design.generation(body["model"]))
             payload, attempts = await super()._request(actual, price, input_reserve+512, output_reserve, aborted)
             trace = TRACE.get()
             usage = payload.get("usage") or {}
@@ -220,25 +226,42 @@ def build_provider(client, groq, runtime, *, role, key, limits, ledger, identity
                     message.pop("reasoning", None)
             return payload,attempts
 
-        async def translate(self, system, question, version, request_id):
+        async def translate(self, system, question, version, request_id, model=None):
+            selected = model or role["model_id"]
             queued = monotonic()
-            await limiter.acquire(request_bound(question, system))
+            if quota is None:
+                await limiter.acquire(request_bound(question, system,selected))
             TRACE.get()["quota_wait_seconds"] = monotonic()-queued
             return await self._complete_json(system=system, prompt=question,
-                model_id=role["model_id"], prompt_version=version, request_id=request_id,
+                model_id=selected, prompt_version=f"{selected}:{version}", request_id=request_id,
                 schema=SCHEMA, timeout=limits.timeout, max_output_tokens=512, reasoning_effort="low",
                 thinking=None, context_window=None, cancel=None)
 
     async def rate_guard(request):
         trace = TRACE.get()
-        if trace["sent"]:
+        if quota is not None:
+            if "attempt" in trace:
+                quota.finish(trace.pop("attempt"),trace.pop("response",None))
+            body = json.loads(request.content)
+            trace["attempt"] = quota.reserve(body["model"],request_bound(body["messages"][1]["content"],
+                           body["messages"][0]["content"],body["model"]),trace["job"])
+        elif trace["sent"]:
             queued = monotonic()
             await limiter.acquire(len(request.content) + 1024)
             trace["quota_wait_seconds"] += monotonic()-queued
         trace["sent"] += 1
 
     async def response_note(response):
-        TRACE.get()["statuses"].append(response.status_code)
+        trace = TRACE.get()
+        trace["statuses"].append(response.status_code)
+        if quota is not None:
+            trace["response"] = response
+            trace.setdefault("rate_limit_headers",[]).append({
+                key:value for key,value in response.headers.items()
+                if key.startswith("x-ratelimit-") or key == "retry-after"})
+            if response.status_code == 429:
+                quota.finish(trace.pop("attempt"),response)
+                quota.defer(trace["model"])
 
     client.event_hooks["request"].append(rate_guard)
     client.event_hooks["response"].append(response_note)
@@ -253,10 +276,13 @@ def build_provider(client, groq, runtime, *, role, key, limits, ledger, identity
         budget.reserved_cost = Decimal(saved["reserved_cost"])
         budget.known_estimated_cost = Decimal(saved["known_estimated_cost"])
         budget._exhausted = saved["exhausted"]
-    prices = {role["model_id"]: groq.GroqPrice(Decimal(PRICE["input_per_million"]), Decimal(PRICE["output_per_million"]),
-                       PRICE["currency"], PRICE["source"], PRICE["version"])}
-    roles = {mode: groq.GroqRole(role["model_id"], mode, "json_schema", limits.timeout, 512,
-                                revision=role.get("revision"), strict=True, reasoning_efforts=("low",)) for mode in MODES}
+    models = design.MODELS if quota is not None else (role["model_id"],)
+    prices = {model:groq.GroqPrice(Decimal(p["input_per_million"]),Decimal(p["output_per_million"]),
+                                  p["currency"],p["source"],p["version"])
+              for model in models for p in (design.TARIFFS[model],)}
+    roles = {f"{model}:{mode}":groq.GroqRole(model,f"{model}:{mode}","json_schema",limits.timeout,512,
+                 revision=role.get("revision") if model == role["model_id"] else None,
+                 strict=True,reasoning_efforts=("low",)) for model in models for mode in MODES}
     return TranslatorProvider(client, api_key=key, roles=roles, prices=prices, budget=budget,
                                validator=runtime.JsonSchemaValidator(), local=None, max_backoff=30,
                                max_parallel=limits.concurrency, max_attempts=limits.attempts)
@@ -275,14 +301,14 @@ def validate_candidate(question, candidate, translation):
     return "validation_rejected", false_reject, cyrillic
 
 
-async def one_translation(provider, translation, inference, prompt, question, mode, key):
-    trace = dict(sent=0, statuses=[])
+async def one_translation(provider, translation, inference, prompt, question, mode, key, *, model=EXPECTED_MODEL, quota=None):
+    trace = dict(sent=0, statuses=[],model=model,job=key)
     token = TRACE.set(trace)
     start = monotonic()
     candidate, accepted, false_reject, cyrillic = None, None, False, False
     temporary = False
     try:
-        result = await provider.translate(prompt, question, mode, key)
+        result = await provider.translate(prompt, question, mode, key, model)
         raw = result.value
         if trace.get("response_model") not in (None, result.metadata.model_id):
             status = "model_mismatch"
@@ -304,16 +330,19 @@ async def one_translation(provider, translation, inference, prompt, question, mo
         status = "api_error"
         temporary = not trace["statuses"] or any(code == 429 or code >= 500 for code in trace["statuses"])
     finally:
+        if quota is not None and "attempt" in trace:
+            quota.finish(trace["attempt"],trace.get("response"),trace)
         TRACE.reset(token)
     used_input, used_output = trace.get("input_tokens"), trace.get("output_tokens")
     used_input = used_input if type(used_input) is int and used_input >= 0 else None
     used_output = used_output if type(used_output) is int and used_output >= 0 else None
-    cost = estimated_usd(used_input, used_output)
+    cost = estimated_usd(used_input, used_output,model)
     reasoning = trace.get("reasoning_tokens")
     return dict(status=status, translated_en=accepted,
                 raw_translation=candidate if isinstance(candidate,str) and status != "format_error" else None,
                 temporary=temporary, potential_false_rejection=false_reject, remaining_cyrillic=cyrillic,
                 api_seconds=monotonic()-start,quota_wait_seconds=trace.get("quota_wait_seconds"),
+                rate_limit_headers=trace.get("rate_limit_headers",[]),
                 requests=trace["sent"], retries=max(0,trace["sent"]-1),
                 rate_limit_errors=trace["statuses"].count(429), input_tokens=used_input, output_tokens=used_output,
                 reasoning_tokens=reasoning if type(reasoning) is int and reasoning >= 0 else None,
