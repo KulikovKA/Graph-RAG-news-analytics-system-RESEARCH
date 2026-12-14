@@ -24,7 +24,6 @@ from calibration.translation_study import core, runner as reuse
 from comp_ret_004_retrieval import DiskCache, Timings
 from run_comp_ret_004 import GIB, ResourceGuard
 from . import controls, design, overlap, provider
-from .quota import DailyQuota, Quotas, round_robin
 
 
 ROOT = core.ROOT
@@ -110,6 +109,7 @@ async def translate(args, pairs, prompts, identity, folder, signature, guard, on
     import httpx
     from cgraph.comparison.storage import save
     from tqdm import tqdm
+    from .quota import Quotas, round_robin
 
     role = identity["role"]
     limits = validate_api_args(args, role)
@@ -508,8 +508,13 @@ def main(argv=None):
         if any(args.output.is_relative_to(path.resolve()) for path in (
                 core.OUTPUT,ROOT/"artifacts/comparison/COMP-RET-004-OFAT",args.translator_main)):
             raise ValueError("Укажите отдельный выходной каталог COMP-RET-008")
-        sys.path.insert(0,str(args.comparison_root.resolve()/"src"))
+        comparison = args.comparison_root.resolve()/"src"
+        if not (comparison/"cgraph/comparison/storage.py").is_file():
+            raise ValueError(f"В checkout --comparison-root отсутствует cgraph.comparison: {comparison}")
+        # Этот checkout должен определять пакет cgraph до загрузки лимитера.
+        sys.path.insert(0,str(comparison))
         sys.path.append(str(args.mlflow_deps.resolve()))
+        from .quota import DailyQuota
         os.environ.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",RAGAS_DO_NOT_TRACK="true",
                           HF_HUB_DISABLE_TELEMETRY="1",MLFLOW_DISABLE_TELEMETRY="true",
                           OMP_NUM_THREADS=str(args.torch_threads),MKL_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1",
@@ -520,13 +525,14 @@ def main(argv=None):
         print("ПРЕДУПРЕЖДЕНИЕ: EXP-18 МОЖЕТ ПОТРЕБОВАТЬ ВРЕМЯ, RAM, МЕСТО НА ДИСКЕ И БЮДЖЕТ API.",
               file=sys.stderr,flush=True)
         with ofat.base.quiet_empty_context_warning():
-            return execute(args,pairs,data,profiles,identity,archived,marian,ctrl,api_key=api_key)
+            try:
+                return execute(args,pairs,data,profiles,identity,archived,marian,ctrl,api_key=api_key)
+            except DailyQuota as error:
+                print(error,file=sys.stderr)
+                return 75
     except KeyboardInterrupt:
         print("Прервано. Для продолжения укажите --resume.",file=sys.stderr)
         return 130
-    except DailyQuota as error:
-        print(error,file=sys.stderr)
-        return 75
     except (OSError,ValueError,ImportError,RuntimeError,MemoryError) as error:
         print(f"COMP-RET-008: {error}",file=sys.stderr)
         return 1

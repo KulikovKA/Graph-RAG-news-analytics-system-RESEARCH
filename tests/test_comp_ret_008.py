@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import json
 from pathlib import Path
+import subprocess
 import sys
 from time import perf_counter
 from types import SimpleNamespace
@@ -112,6 +113,41 @@ def test_missing_key_creates_no_run_files(tmp_path, monkeypatch, capsys):
                           "--max-api-tokens","5000","--max-cost-usd","1"])
     assert result == 1
     assert "GROQ_API_KEY missing" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_fresh_entrypoint_resolves_storage_and_quota_from_comparison_checkout(tmp_path):
+    parser = runner.parser()
+    comparison = parser.parse_args([]).comparison_root
+    if not (comparison/"src/cgraph/comparison/storage.py").is_file():
+        pytest.skip("Требуется локальный comparison checkout")
+    bootstrap = """
+import sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+from calibration.groq_study import runner
+
+def check_runtime(args, *_data, api_key):
+    from cgraph import corpus200_ragas_api
+    from cgraph.comparison import storage
+    from calibration.groq_study import quota
+
+    source = args.comparison_root.resolve() / "src"
+    assert Path(storage.__file__).resolve().is_relative_to(source)
+    assert Path(corpus200_ragas_api.__file__).resolve().is_relative_to(source)
+    assert quota.RateLimiter is corpus200_ragas_api.RateLimiter
+    assert api_key == "fixture-only"
+    raise quota.DailyQuota("synthetic quota pause")
+
+runner.provider.analyst = lambda *_: dict(confirmed=True, model_id="openai/gpt-oss-20b")
+runner.provider.api_key = lambda *_, **_options: "fixture-only"
+runner.execute = check_runtime
+sys.exit(runner.main(["--allow-groq", "--max-cost-usd", "2", "--output", sys.argv[1]]))
+"""
+    result = subprocess.run([sys.executable,"-c",bootstrap,str(tmp_path)],capture_output=True,encoding="utf-8",
+                            errors="replace",cwd=runner.ROOT,check=False)
+    assert result.returncode == 75, result.stderr
+    assert "synthetic quota pause" in result.stderr
     assert not list(tmp_path.iterdir())
 
 
