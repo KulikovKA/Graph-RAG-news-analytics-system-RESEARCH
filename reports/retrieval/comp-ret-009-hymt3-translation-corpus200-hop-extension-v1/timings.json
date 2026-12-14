@@ -1,0 +1,203 @@
+{
+  "translation": {
+    "HY_MT3_1_8B_Q4": {
+      "n": 300,
+      "mean": 2.169146152001534,
+      "p50": 2.1881121500045992,
+      "p95": 2.8576712299953217,
+      "sessions": [
+        {
+          "peak_tree_rss_bytes": 4785598464,
+          "cold_load_seconds": 1.9898625999921933,
+          "rendered_warmup_prompt": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following segment into English, without additional explanation:\n\nКакова температура воды?<｜hy_Assistant｜>",
+          "warmup": {
+            "status": "ok",
+            "error_code": null,
+            "temporary": false,
+            "translated_en": "What is the temperature of water?",
+            "raw_translation": "What is the temperature of water?",
+            "potential_false_rejection": false,
+            "remaining_cyrillic": false,
+            "protected_missing": {},
+            "protected_added": {},
+            "finish_reason": "stop",
+            "special_tokens": false,
+            "api_seconds": 0.5257852000067942,
+            "input_tokens": 23,
+            "output_tokens": 8,
+            "prompt_tokens_per_second": 97.79036297231681,
+            "generation_tokens_per_second": 24.465344839035502,
+            "ttft_seconds": null,
+            "estimated_cost_usd": null,
+            "reasoning_tokens": null
+          },
+          "new_translations": 300,
+          "translation_wall_seconds": 657.719997600012,
+          "mode": "HY_MT3_1_8B_Q4"
+        }
+      ],
+      "continuous_batch_wall_seconds": 657.719997600012,
+      "prompt_tokens_per_second": 133.03021797889036,
+      "generation_tokens_per_second": 26.975643788083843,
+      "ttft_seconds": null,
+      "input_tokens": 28739,
+      "output_tokens": 11868
+    },
+    "HY_MT3_1_8B_Q8": {
+      "n": 300,
+      "mean": 3.1178662463328024,
+      "p50": 3.189961550029693,
+      "p95": 4.084762480034261,
+      "sessions": [
+        {
+          "peak_tree_rss_bytes": 4895027200,
+          "cold_load_seconds": 1.0940942000015639,
+          "rendered_warmup_prompt": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following segment into English, without additional explanation:\n\nКакова температура воды?<｜hy_Assistant｜>",
+          "warmup": {
+            "status": "ok",
+            "error_code": null,
+            "temporary": false,
+            "translated_en": "What is the temperature of the water?",
+            "raw_translation": "What is the temperature of the water?",
+            "potential_false_rejection": false,
+            "remaining_cyrillic": false,
+            "protected_missing": {},
+            "protected_added": {},
+            "finish_reason": "stop",
+            "special_tokens": false,
+            "api_seconds": 0.6744245999725536,
+            "input_tokens": 23,
+            "output_tokens": 9,
+            "prompt_tokens_per_second": 78.24273618250288,
+            "generation_tokens_per_second": 21.23435293618015,
+            "ttft_seconds": null,
+            "estimated_cost_usd": null,
+            "reasoning_tokens": null
+          },
+          "new_translations": 300,
+          "translation_wall_seconds": 941.805451799999,
+          "mode": "HY_MT3_1_8B_Q8"
+        }
+      ],
+      "continuous_batch_wall_seconds": 941.805451799999,
+      "prompt_tokens_per_second": 81.83925614703217,
+      "generation_tokens_per_second": 20.12082558409511,
+      "ttft_seconds": null,
+      "input_tokens": 28739,
+      "output_tokens": 11955
+    },
+    "HY_MT3_7B_Q4": {
+      "n": 300,
+      "mean": 7.7235450466687325,
+      "p50": 7.786066100001335,
+      "p95": 10.259698724982446,
+      "sessions": [
+        {
+          "peak_tree_rss_bytes": 14029025280,
+          "cold_load_seconds": 5.182275100029074,
+          "rendered_warmup_prompt": "<|startoftext|>Translate the following segment into English, without additional explanation:\n\nКакова температура воды?<|extra_0|>",
+          "warmup": {
+            "status": "ok",
+            "error_code": null,
+            "temporary": false,
+            "translated_en": "What is the temperature of the water?",
+            "raw_translation": "What is the temperature of the water?",
+            "potential_false_rejection": false,
+            "remaining_cyrillic": false,
+            "protected_missing": {},
+            "protected_added": {},
+            "finish_reason": "stop",
+            "special_tokens": false,
+            "api_seconds": 1.823143000015989,
+            "input_tokens": 28,
+            "output_tokens": 9,
+            "prompt_tokens_per_second": 32.950518911832646,
+            "generation_tokens_per_second": 8.237113550669575,
+            "ttft_seconds": null,
+            "estimated_cost_usd": null,
+            "reasoning_tokens": null
+          },
+          "new_translations": 300,
+          "translation_wall_seconds": 2323.88014329999,
+          "mode": "HY_MT3_7B_Q4"
+        }
+      ],
+      "continuous_batch_wall_seconds": 2323.88014329999,
+      "prompt_tokens_per_second": 38.953745756816936,
+      "generation_tokens_per_second": 7.972568111062648,
+      "ttft_seconds": null,
+      "input_tokens": 31768,
+      "output_tokens": 12143
+    },
+    "HY_MT3_7B_Q8": {
+      "n": 300,
+      "mean": 13.92606258233233,
+      "p50": 14.19451325002592,
+      "p95": 18.59095426501008,
+      "sessions": [
+        {
+          "peak_tree_rss_bytes": 14492184576,
+          "cold_load_seconds": 4.809335600002669,
+          "rendered_warmup_prompt": "<|startoftext|>Translate the following segment into English, without additional explanation:\n\nКакова температура воды?<|extra_0|>",
+          "warmup": {
+            "status": "ok",
+            "error_code": null,
+            "temporary": false,
+            "translated_en": "What is the temperature of the water?",
+            "raw_translation": "What is the temperature of the water?",
+            "potential_false_rejection": false,
+            "remaining_cyrillic": false,
+            "protected_missing": {},
+            "protected_added": {},
+            "finish_reason": "stop",
+            "special_tokens": false,
+            "api_seconds": 3.632471600023564,
+            "input_tokens": 28,
+            "output_tokens": 9,
+            "prompt_tokens_per_second": 15.045391408544168,
+            "generation_tokens_per_second": 4.5461390493454985,
+            "ttft_seconds": null,
+            "estimated_cost_usd": null,
+            "reasoning_tokens": null
+          },
+          "new_translations": 300,
+          "translation_wall_seconds": 4184.744449700054,
+          "mode": "HY_MT3_7B_Q8"
+        }
+      ],
+      "continuous_batch_wall_seconds": 4184.744449700054,
+      "prompt_tokens_per_second": 22.440176344780898,
+      "generation_tokens_per_second": 4.4523037730951485,
+      "ttft_seconds": null,
+      "input_tokens": 31768,
+      "output_tokens": 12164
+    }
+  },
+  "retrieval": {
+    "signature": "30664c94f22118e4b7b92bf1c8ca35e930938e2588a6685e418edb6d906e7eae",
+    "observations": 12600,
+    "elapsed_this_execution": 4184.460125699989,
+    "retrieval_peak_rss_bytes": {
+      "preflight": 240869376,
+      "retrieval": 3601043456,
+      "retrieval_setup": 3735552000,
+      "run": 3746676736
+    }
+  },
+  "controls": {
+    "MARIAN_BEAMS_2": {
+      "n": 300,
+      "mean": 1.2796288606670956,
+      "p50": 1.1709620499896118,
+      "p95": 2.3280637950098027,
+      "source": "COMP-RET-007"
+    },
+    "MARIAN_BEAMS_4": {
+      "n": 300,
+      "mean": 2.091273028999276,
+      "p50": 1.9915042000066023,
+      "p95": 3.313111954997294,
+      "source": "COMP-RET-007"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "payload": {
+    "experiment": "EXP-19",
+    "modes": [
+      "EN_ORIGINAL",
+      "MARIAN_BEAMS_2",
+      "MARIAN_BEAMS_4",
+      "HY_MT3_1_8B_Q4",
+      "HY_MT3_1_8B_Q8",
+      "HY_MT3_7B_Q4",
+      "HY_MT3_7B_Q8"
+    ],
+    "prompt": "Translate the following segment into English, without additional explanation:\n\n",
+    "prompt_hash": "c40004f59e55dde296bc4a79723aa0682367759d89a8bff0cddd7021b9fc7a49",
+    "validation": {
+      "name": "COMP-RET-008",
+      "main_sha256": "5ceaf905dc2464d484e31c0f17217d758b74fca79c51a0fd6effda753749a021",
+      "policy_sha256": "8f61fde6297446166acc53042ccb23aaa4d2ec26c6ee7ca56f2618a3bf3a54c6"
+    },
+    "generation": {
+      "temperature": 0,
+      "seed": 20261203,
+      "max_tokens": 512,
+      "repeat_penalty": 1.05,
+      "top_p": 0.6,
+      "top_k": 20,
+      "n": 1,
+      "cache_prompt": false
+    },
+    "llama_cpp": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with Clang 22.1.8 for Windows x86_64",
+    "llama_binary_sha256": "8f3d4c007ce18d85ceb1258030510c4270a4a6d4cc6273a29ac348d4a580f9a9",
+    "server": {
+      "threads": 8,
+      "threads_batch": 8,
+      "context_size": 2048,
+      "batch_size": 512,
+      "gpu_offload": 0,
+      "parallel": 1
+    },
+    "adapter": "6e0b2add7badcf7590a2b3ab4676eb67fcd884ccc7a1a9206844460622c30df1"
+  },
+  "sha256": "8095cbdc1e5961cbc1642c829bbcf745f205654ebe7dceaab2ab9f652eb9d96c"
+}

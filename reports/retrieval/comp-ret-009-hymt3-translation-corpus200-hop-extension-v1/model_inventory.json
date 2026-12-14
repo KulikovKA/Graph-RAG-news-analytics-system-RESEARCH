@@ -1,0 +1,114 @@
+{
+  "payload": {
+    "models": {
+      "HY_MT3_1_8B_Q4": {
+        "model_id": "tencent/Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q4_K_M.gguf",
+        "revision": "02969629feae5b30a9c084179517a5de188f8862",
+        "gguf_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "quantization": "Q4_K_M",
+        "weight_bytes": 1348432160,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 1.8B 1118",
+          "general.version": "1118",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "1.8B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}<｜hy_begin▁of▁sentence｜>{{ system_message }}<｜hy_place▁holder▁no▁3｜>{% else %}{% set loop_messages = messages %}<｜hy_begin▁of▁sentence｜>{% endif %}{% for message in loop_messages %}{% if message['role'] == 'user' %}<｜hy_User｜>{{ message['content'] }}{% elif message['role'] == 'assistant' %}<｜hy_Assistant｜>{{ message['content'] }}<｜hy_place▁holder▁no▁2｜>{% endif %}{% endfor %}{% if add_generation_prompt %}<｜hy_Assistant｜>{% else %}<｜hy_place▁holder▁no▁8｜>{% endif %}",
+          "general.quantization_version": 2,
+          "general.file_type": 15
+        }
+      },
+      "HY_MT3_1_8B_Q8": {
+        "model_id": "tencent/Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q8_0.gguf",
+        "revision": "02969629feae5b30a9c084179517a5de188f8862",
+        "gguf_sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+        "quantization": "Q8_0",
+        "weight_bytes": 1908528448,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 1.8B 1118",
+          "general.version": "1118",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "1.8B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}<｜hy_begin▁of▁sentence｜>{{ system_message }}<｜hy_place▁holder▁no▁3｜>{% else %}{% set loop_messages = messages %}<｜hy_begin▁of▁sentence｜>{% endif %}{% for message in loop_messages %}{% if message['role'] == 'user' %}<｜hy_User｜>{{ message['content'] }}{% elif message['role'] == 'assistant' %}<｜hy_Assistant｜>{{ message['content'] }}<｜hy_place▁holder▁no▁2｜>{% endif %}{% endfor %}{% if add_generation_prompt %}<｜hy_Assistant｜>{% else %}<｜hy_place▁holder▁no▁8｜>{% endif %}",
+          "general.quantization_version": 2,
+          "general.file_type": 7
+        }
+      },
+      "HY_MT3_7B_Q4": {
+        "model_id": "tencent/Hy-MT3-7B-GGUF/Hy-MT3-7B-Q4_K_M.gguf",
+        "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+        "gguf_sha256": "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
+        "quantization": "Q4_K_M",
+        "weight_bytes": 5145531232,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 7B",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "7B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% set ns = namespace(has_head=true) %}{% set loop_messages = messages %}{% for message in loop_messages %}{% set content = message['content'] %}{% if loop.index0 == 0 %}{% if content == '' %}{% set ns.has_head = false %}{% elif message['role'] == 'system' %}{% set content = '<|startoftext|>' + content + '<|extra_4|>' %}{% endif %}{% endif %}{% if message['role'] == 'user' %}{% if loop.index0 == 1 and ns.has_head %}{% set content = content + '<|extra_0|>' %}{% else %}{% set content = '<|startoftext|>' + content + '<|extra_0|>' %}{% endif %}{% elif message['role'] == 'assistant' %}{% set content = content + '<|eos|>' %}{% endif %}{{ content }}{% endfor %}",
+          "general.quantization_version": 2,
+          "general.file_type": 15
+        }
+      },
+      "HY_MT3_7B_Q8": {
+        "model_id": "tencent/Hy-MT3-7B-GGUF/Hy-MT3-7B-Q8_0.gguf",
+        "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+        "gguf_sha256": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+        "quantization": "Q8_0",
+        "weight_bytes": 8725748608,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 7B",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "7B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% set ns = namespace(has_head=true) %}{% set loop_messages = messages %}{% for message in loop_messages %}{% set content = message['content'] %}{% if loop.index0 == 0 %}{% if content == '' %}{% set ns.has_head = false %}{% elif message['role'] == 'system' %}{% set content = '<|startoftext|>' + content + '<|extra_4|>' %}{% endif %}{% endif %}{% if message['role'] == 'user' %}{% if loop.index0 == 1 and ns.has_head %}{% set content = content + '<|extra_0|>' %}{% else %}{% set content = '<|startoftext|>' + content + '<|extra_0|>' %}{% endif %}{% elif message['role'] == 'assistant' %}{% set content = content + '<|eos|>' %}{% endif %}{{ content }}{% endfor %}",
+          "general.quantization_version": 2,
+          "general.file_type": 7
+        }
+      }
+    },
+    "host": {
+      "cpu": "AMD64 Family 25 Model 117 Stepping 2, AuthenticAMD",
+      "logical_cpus": 16,
+      "physical_cpus": 8,
+      "total_ram": 33618251776,
+      "llama_devices": "Available devices:\n  Vulkan0: AMD Radeon 780M Graphics (16286 MiB, 15471 MiB free)",
+      "backend": "CPU"
+    },
+    "llama_cpp": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with Clang 22.1.8 for Windows x86_64"
+  },
+  "sha256": "ac3c3efb0bff481fba7b7ceb5f1dc99028f34b4819d8dd7a2516b9c0aa57b763"
+}
