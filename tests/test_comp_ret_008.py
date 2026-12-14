@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from time import perf_counter
@@ -248,34 +249,60 @@ def test_latin_assignment_is_stratified_and_keys_include_model():
     assert runner.translation_key("тест",job,{}) != runner.translation_key("тест",dict(job,model_id=design.MODELS[1]),{})
 
 
-def test_model_prices_qwen_format_and_catalog(tmp_path):
-    async def work():
-        groq,runtime,translation,inference=provider.main_modules(core.MAIN)
-        args=runner.parser().parse_args(["--independent-quotas"])
-        requests=[]
+def test_translation_checks_catalog_before_installing_quota_hooks(tmp_path, monkeypatch):
+    def save(path, values):
+        save_json(path,{"payload":values,"sha256":digest(values)})
 
-        def handler(request):
-            requests.append(request.method)
-            if request.method=="GET":
-                return httpx.Response(200,json={"data":[{"id":model} for model in design.MODELS]})
-            body=json.loads(request.content)
-            assert body["model"]==design.MODELS[2]
+    monkeypatch.setitem(sys.modules,"cgraph.comparison.storage",SimpleNamespace(save=save))
+    args=runner.parser().parse_args(["--independent-quotas","--allow-groq","--max-cost-usd","2"])
+    requests=[]
+
+    def handler(request):
+        requests.append(request.method)
+        if request.method=="GET":
+            assert request.url.path=="/openai/v1/models"
+            return httpx.Response(200,json={"data":[{"id":model} for model in design.MODELS]})
+        body=json.loads(request.content)
+        if body["model"]==design.MODELS[2]:
             assert body["reasoning_format"]=="hidden" and "include_reasoning" not in body
-            payload=response().json()
-            payload["model"]=design.MODELS[2]
-            return httpx.Response(200,json=payload)
+        payload=response().json()
+        payload["model"]=body["model"]
+        return httpx.Response(200,json=payload)
 
-        with Quotas(tmp_path,args) as quota:
-            async with httpx.AsyncClient(base_url="https://api.groq.com",transport=httpx.MockTransport(handler)) as client:
-                await runner.verify_available(client,"test-only")
-                limits=provider.Limits(1,10,8000,1200,3000000,Decimal("1"),2,3)
-                adapter=provider.build_provider(client,groq,runtime,role=ROLE,key="test-only",limits=limits,
-                    ledger=tmp_path/"ledger.json",identity="latin-test",quota=quota)
-                row=await provider.one_translation(adapter,translation,inference,provider.prompts()[MODE],
-                    QUESTION,MODE,"k",model=design.MODELS[2],quota=quota)
-                assert Decimal(row["estimated_cost_usd"])==Decimal("0.000088")
-                assert requests==["GET","POST"]
-    asyncio.run(work())
+    client_type=httpx.AsyncClient
+    monkeypatch.setattr(httpx,"AsyncClient",lambda **kwargs:client_type(transport=httpx.MockTransport(handler),**kwargs))
+    pairs=[dict(question_id="q",question_type="test",question_ru=QUESTION)]
+    rows=asyncio.run(runner.translate(args,pairs,provider.prompts(),{"role":ROLE},tmp_path,"s",
+                                      lambda:None,api_key="test-only"))
+    assert requests==["GET","POST","POST","POST"]
+    qwen=next(row for row in rows if row["model_id"]==design.MODELS[2])
+    assert Decimal(qwen["estimated_cost_usd"])==Decimal("0.000088")
+    assert runner.translations_for_retrieval(tmp_path,"s",pairs)==rows
+
+
+@pytest.mark.parametrize("attempted",[False,True])
+def test_catalog_fix_recovers_only_a_pre_request_manifest(tmp_path, monkeypatch, attempted):
+    def save(path, values):
+        save_json(path,{"payload":values,"sha256":digest(values)})
+
+    monkeypatch.setitem(sys.modules,"cgraph.comparison.storage",SimpleNamespace(save=save,checked=runner.sealed))
+    path=tmp_path/"manifest.json"
+    previous={"code":{"runner.py":runner.PRE_CATALOG_FIX_RUNNER_SHA256},"assignment_sha256":"same"}
+    plan=dict(previous,code={"runner.py":"updated"})
+    save(path,previous)
+    with sqlite3.connect(tmp_path/"quota_0.sqlite") as db:
+        db.execute("CREATE TABLE attempts(id INTEGER)")
+        if attempted:
+            db.execute("INSERT INTO attempts VALUES (1)")
+    backup=tmp_path/"manifest.before-catalog-fix.json"
+    if attempted:
+        with pytest.raises(ValueError,match="Несовместимый манифест"):
+            runner.write_run_manifest(path,plan,resume=True)
+        assert runner.sealed(path)==previous
+        assert not backup.exists()
+    else:
+        assert runner.write_run_manifest(path,plan,resume=True)==plan
+        assert runner.sealed(backup)==previous
 
 
 def test_unavailable_catalog_model_stops_before_translation():

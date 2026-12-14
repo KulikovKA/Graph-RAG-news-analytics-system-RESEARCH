@@ -30,6 +30,7 @@ ROOT = core.ROOT
 OUTPUT = ROOT / "artifacts/comparison/COMP-RET-008-GROQ-LATIN"
 SCHEMA = "comp-ret-008-groq-latin-v1"
 MODES = (*controls.BASELINES, *provider.MODES)
+PRE_CATALOG_FIX_RUNNER_SHA256 = "32ce2fc650cdb0eaf8c76d26c6270696b4594baf297960f79ae4c70d330fa676"
 
 
 def parser():
@@ -127,9 +128,10 @@ async def translate(args, pairs, prompts, identity, folder, signature, guard, on
         with Quotas(folder,args) as quota:
             async with httpx.AsyncClient(base_url="https://api.groq.com", trust_env=False,
                                      timeout=limits.timeout) as client:
+                # Запрос каталога не использует контекст и лимитер перевода.
+                await verify_available(client,api_key)
                 adapter = provider.build_provider(client,groq,runtime,role=role,key=api_key,limits=limits,
                                                   ledger=ledger,identity=digest(identity),quota=quota)
-                await verify_available(client,api_key)
                 with tqdm(total=len(jobs),desc="Groq RU->EN",unit="запрос") as bar:
                     async def work(job):
                         pair, mode = by_id[job["question_id"]],job["mode"]
@@ -170,13 +172,44 @@ async def translate(args, pairs, prompts, identity, folder, signature, guard, on
 
 
 async def verify_available(client, key):
-    response = await client.get("/openai/v1/models",headers={"Authorization":"Bearer "+key})
+    import httpx
+
+    try:
+        response = await client.get("/openai/v1/models",headers={"Authorization":"Bearer "+key})
+    except httpx.RequestError as error:
+        raise RuntimeError(f"Сетевая ошибка при проверке списка моделей Groq ({type(error).__name__})") from None
     if response.status_code != 200:
         raise RuntimeError(f"Проверка моделей Groq завершилась HTTP {response.status_code}")
     available = {row["id"] for row in response.json()["data"] if row.get("active",True)}
     missing = set(design.MODELS)-available
     if missing:
         raise RuntimeError("Модели недоступны для ключа: "+", ".join(sorted(missing)))
+
+
+def write_run_manifest(path, plan, *, resume):
+    from cgraph.comparison.storage import save
+
+    if resume and path.is_file():
+        plan = json.loads(json.dumps(plan))
+        previous = sealed(path)
+        old_code = {**plan["code"],"runner.py":PRE_CATALOG_FIX_RUNNER_SHA256}
+        if previous != plan and previous == dict(plan,code=old_code):
+            folder = path.parent
+            known = {"manifest.json","manifest.before-catalog-fix.json","configuration.json","assignments.json",
+                     ".lock","memory.json"}
+            databases = {"groq_cache.sqlite":"cache",**{f"quota_{i}.sqlite":"attempts" for i in range(4)}}
+            known.update(databases)
+            known.update(f"{name}-{suffix}" for name in databases for suffix in ("shm","wal"))
+            empty = all(item.is_file() and item.name in known for item in folder.iterdir())
+            for name,table in databases.items():
+                database = folder/name
+                if empty and database.is_file():
+                    with closing(sqlite3.connect(database.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+                        empty = db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is None
+            if empty:
+                ofat.write_once(folder/"manifest.before-catalog-fix.json",previous)
+                save(path,plan)
+    return ofat.write_once(path,plan)
 
 
 async def translation_job(pair,job,adapter,quota,translation,inference,disk,folder,signature,identity,prompts,
@@ -408,7 +441,7 @@ def execute(args, pairs, data_manifest, profiles, identity, archived, marian, co
         checkpoint_folder = "checkpoints" if args.phase == "retrieval" else "translation_checkpoints"
         if not args.resume and (folder/checkpoint_folder).is_dir():
             raise ValueError("Для продолжения укажите --resume")
-        plan = ofat.write_once(manifest_path,plan)
+        plan = write_run_manifest(manifest_path,plan,resume=args.resume)
         ofat.write_once(folder/"assignments.json",matrix)
         ofat.write_once(folder/"configuration.json",dict(experiment="EXP-18",modes=list(MODES),
                                                         generation=identity["models"],tariffs=design.TARIFFS,
