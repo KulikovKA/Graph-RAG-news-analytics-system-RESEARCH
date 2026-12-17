@@ -1,0 +1,126 @@
+{
+  "expected": {
+    "questions": 300,
+    "policies": [
+      "P0",
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P6"
+    ],
+    "archive_initial_translations": 300,
+    "archive_retry_candidates": 30,
+    "reused_retry_requests": 30,
+    "maximum_new_generations": 0,
+    "reused_retrieval_observations": 10926,
+    "previously_excluded_query_texts": 1,
+    "blocked_observations": 1656,
+    "known_new_retrieval_evaluations": 6,
+    "new_search_policy_observations": 18,
+    "evaluations_conditional_on_new_retry": 0,
+    "retrieval_observations": 12600,
+    "expert_review": {
+      "CALIBRATION": {
+        "total": 67,
+        "after_retry": 17,
+        "validator_disagreement": 41,
+        "stratified_control": 9
+      },
+      "HOLDOUT": {
+        "total": 43,
+        "validator_disagreement": 21,
+        "after_retry": 13,
+        "stratified_control": 9
+      }
+    }
+  },
+  "actual": {
+    "retrieval_observations": 12600,
+    "retrieval_by_origin": {
+      "blocked": 1656,
+      "archive_exact_text": 10926,
+      "evaluated": 6,
+      "checkpoint_exact_text": 12
+    },
+    "unique_new_evaluations": 6,
+    "unique_new_generations": 0,
+    "independently_reviewed_candidates": 0,
+    "expert_packet_counts": {
+      "CALIBRATION": {
+        "total": 67,
+        "after_retry": 17,
+        "validator_disagreement": 41,
+        "stratified_control": 9
+      },
+      "HOLDOUT": {
+        "total": 43,
+        "validator_disagreement": 21,
+        "after_retry": 13,
+        "stratified_control": 9
+      }
+    }
+  },
+  "review_sources_sha256": [],
+  "files_sha256": {
+    "retrieval_metrics.csv": "e1ba0ff069c4447b1ac10a19c73ddfbee44c02ad7d211381ab5bb073acda66c1",
+    "per_question_metrics.csv": "2ff386a3db1c08abe067b18f7e66f6d0521cb668bc744122d07d98e9cce9aa32",
+    "admission_metrics.csv": "b2bd36c43e47686b261193cc70f62ca1dedcae6ed50c058d452da33bab299c6c",
+    "paired_statistics.csv": "ef023f0a863734ddb1d52aaaaf4d9b18c6ec1458872f44f2adef11191d79ccd5",
+    "admission_contribution.csv": "e7d0492f80caafb6173c4f5083de0042ebc0b26dc3078f987a7777dc917876a1",
+    "pareto.csv": "e16b67189a5e2742e22840fa13a3f7a3952263175ac1255f210b7c7a8cf9b7c9",
+    "validator_transitions.csv": "262f48313bafe33d6a68125ec37f52a0646ec1c4f577c64ab583bf959fa30c37",
+    "historical_rule_frequencies.csv": "7779d5c49875f385faddd80f3048de128d2b4bd2bb2589cde6dcb773f4f916fe",
+    "historical_rule_cooccurrence.csv": "60f20e2fef768a4404093e40de455ad968f9b02514240262895032abffbd22cf",
+    "historical_controls.csv": "5041143feb7e93d2df0e1a4c18b162e93bfd8887d2681129b90cbaf36ee6edf6",
+    "policy_rules.csv": "e70f686ce181caee816b9a1258cdcfa878c61e0e649f522c3c7cb8442b5baf97",
+    "retry_transitions.csv": "62fc9268d1763fd0232c54054562063e2ef4e5e209b6418e73b28684cd34e776",
+    "policies.jsonl": "d91ab99a89be31bb17200b7804bddb60e772514d770765970fab90464a003347",
+    "summary.json": "582c9c0c0518ae55e27e5691f2ac3504decd350b191a21dd759bba06a5c98f5c",
+    "README.md": "747650787babf35a283e7331499c3a49a1c9778e5cdc2fa7db64cc1ce0329f20",
+    "plots/mean_are.png": "d91d79f4178e753366085b2239b2556c85fd159cdb5de4cd4d2f2ecf69e9e16c",
+    "plots/mean_are.svg": "8922680ed68d53888604db06d9a6f5bff9bc805a8986c4aa5e6560e2a0371d2a",
+    "plots/mean_are.pdf": "b5023b16ee81c386902c7766d4dbdc9afa13af22112d61e8c894a63e9391b83a",
+    "plots/hybrid_graph_are.png": "a76e352b18311ce09559e1ba89024d48fce927377c42c1d220dc89b2ecc38ca9",
+    "plots/hybrid_graph_are.svg": "9cf7ba263e8ae5c0d8c65aa419c2b1096f3fc4c998302f533bf57d4d52a7d1ad",
+    "plots/hybrid_graph_are.pdf": "e930a6e361b2a1e01cfcc3f5cf343bf7311c43124313f679a23741c52438e6d6",
+    "plots/architectures.png": "c57b12300e849181e0d1f5b64f583e41aa03a640be64110b1df5699ab771b777",
+    "plots/architectures.svg": "5949ef9ba77fa14438617ee0ac1967f893df3ef1add777ea6fcf2f386036d8df",
+    "plots/architectures.pdf": "0b580043027b448b5530cf674039183499b0a37d9ad001891f1ba488cef3999d",
+    "plots/hop_strata.png": "4f233a476ba8646aa74afeba148a61cb4575a3df67e11e6bfa98fef5fb4879fb",
+    "plots/hop_strata.svg": "6685395590a9d752c29ef1fb54231b0949ed8c1d24bf30269d4b84ff46e2e825",
+    "plots/hop_strata.pdf": "908ebac631d251bbd9b46c943c923106da6d239a79e13bf36d8923daffa225e4",
+    "plots/validator_status.png": "a894c0a2a40755f5e6411f830ff642c55af0e926729736160df3dae92a5324a0",
+    "plots/validator_status.svg": "8ebd4373b15c9d29f0b45584f660e0e815174c6844879a2713eec5c773b8ed26",
+    "plots/validator_status.pdf": "1fac01b0b7bcaeeba21382dbbab62a61eb27fddc7e39c5d738e851aae4a66deb",
+    "plots/admission.png": "c1c52df0d8ae8de48da5e308b78719fc53561829ad56581238171e0e342370ce",
+    "plots/admission.svg": "292eb7a5a5a1a9b2824d2af38dd76a43d812d1096221791178843b23ff4c4f38",
+    "plots/admission.pdf": "7b07f6180920818a49d8d2d161062a557e5a62d33a817f30eea9a7f24295e0d5",
+    "plots/retry.png": "9153f660547b6c168bb782556cf1c39925216447d5fa8be804dc0a3110d8b5ec",
+    "plots/retry.svg": "77d75d47a80e9247caa9de9c1a507827024b97e926432b66d35b19328200e9e3",
+    "plots/retry.pdf": "64f056af9490156220d11f6a3be75d84c2a8a3e7b789e3023ed09c2a41c548ce",
+    "plots/translation_latency.png": "8f11184a5f7211f859aad65201f079a317ef1e6861a2aed68397e14e4311487f",
+    "plots/translation_latency.svg": "7adc70f838478652a13f71c6144ef99a5b49158454636000f073ac9d4593fe24",
+    "plots/translation_latency.pdf": "36c1214f5828d07de9040e251959107ca0b246b4b29aa594f3e40993866f9cbf",
+    "plots/validation_latency.png": "7c632476f93490a8782bbdf70086183f9d445d013ecbb4dbfb36ad87b1129ef2",
+    "plots/validation_latency.svg": "d6a8f45ae5ad904da25dd3090d14032cf8e1116e48a599ec55a6f5e4f22a10a0",
+    "plots/validation_latency.pdf": "7ec394127dc307683c017802cd13d652048ef4847438ef87ee235534ad8c17af",
+    "plots/admission_contribution.png": "323e42fc7411e84994ae4010d80e353cb9273860031a82251135035567c687c6",
+    "plots/admission_contribution.svg": "15f781517149c8dec85ddec3d58eb9274a4decf2debce274ac398a74f0e4548f",
+    "plots/admission_contribution.pdf": "438bba971f36e48d24a29727af72920b88a1d6a94b2d2d8f3b53bd9621f97dc5",
+    "plots/v1_v2_transitions.png": "4eb858b06426f8fb58f124991fbabe9a965b502b3ffd928456fb8a951a06c886",
+    "plots/v1_v2_transitions.svg": "7e1358186c63bc1b5920971c8eebfc2cc2b86a5123e4de7b0376ea0ed2753787",
+    "plots/v1_v2_transitions.pdf": "40b70778452be4443ef20652a3939cc60b0e24c239df4aeef85b823a6ec4f167",
+    "plots/rule_frequencies.png": "1506518ae2aa06e9fb63a9d7488b042ca8d32e687ef724c89302e40f4a5adc7c",
+    "plots/rule_frequencies.svg": "f2bf0adc156e43494eccdc59e8117913cffb9fbcd12e6e42bffe2e3cedc4f5e0",
+    "plots/rule_frequencies.pdf": "205124249506086ebb77da2595825137a1e8d637c70906e5cb1d6147bd29f2fe",
+    "plots/pareto.png": "f537308fed1cfb922ccdf8420250db30f9b9e9ba5aa65331ddb64e05aede71f1",
+    "plots/pareto.svg": "3756edfc6199b940d47253a17a2101e4b016890043b2f47d7a1404372e2c5b40",
+    "plots/pareto.pdf": "2aa92e5258c388a548511f7e43822d05e0af42d7f85846a1212db3991620f6e7",
+    "plots/paired_effects.png": "b8b46a05a0c26ced9f51f7181c6d041fcf9ccaec22ac3eff0332343f7fdfc872",
+    "plots/paired_effects.svg": "628d2c444160027756d92b41067103844fa7f4d5300519df6bea38f186d5a9dc",
+    "plots/paired_effects.pdf": "70f3586f6aa71226b3e542870ca4ab9287213f8fdfd1cc9d8ba53867aa760ca5",
+    "memory.json": "dc95a5c85efb7d47ba25c62ec17f38d9e49dd3dc48cfeea03aa89cb5a2065e68"
+  }
+}
