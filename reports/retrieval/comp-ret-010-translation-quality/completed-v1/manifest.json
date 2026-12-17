@@ -1,0 +1,756 @@
+{
+  "payload": {
+    "schema": "comp-ret-010-v1",
+    "config": {
+      "schema": "comp-ret-010-v1",
+      "validator": {
+        "version": "V2.0.0",
+        "max_chars": 2000,
+        "units": {
+          "mg": [
+            "мг",
+            "milligram",
+            "milligrams"
+          ],
+          "μg": [
+            "µg",
+            "ug",
+            "мкг",
+            "microgram",
+            "micrograms"
+          ],
+          "g": [
+            "г",
+            "gram",
+            "grams",
+            "грамм",
+            "грамма",
+            "граммов"
+          ],
+          "kg": [
+            "кг",
+            "kilogram",
+            "kilograms"
+          ],
+          "μmol": [
+            "µmol",
+            "мкмоль"
+          ],
+          "mmol": [
+            "ммоль"
+          ],
+          "mol": [
+            "моль",
+            "молей"
+          ],
+          "kPa": [
+            "кПа"
+          ],
+          "MPa": [
+            "МПа"
+          ],
+          "Pa": [
+            "Па"
+          ],
+          "mmHg": [
+            "мм рт. ст.",
+            "mm Hg"
+          ],
+          "bpm": [
+            "beats per minute",
+            "уд/мин"
+          ],
+          "Gy": [
+            "Гр"
+          ],
+          "Sv": [
+            "Зв"
+          ],
+          "mL": [
+            "ml",
+            "мл"
+          ],
+          "L": [
+            "l",
+            "л",
+            "liter",
+            "liters"
+          ],
+          "mm": [
+            "мм"
+          ],
+          "cm": [
+            "см"
+          ],
+          "m": [
+            "м"
+          ],
+          "km": [
+            "км"
+          ],
+          "nm": [
+            "нм"
+          ],
+          "mM": [
+            "ммоль/л"
+          ],
+          "μM": [
+            "µM",
+            "мкмоль/л"
+          ],
+          "s": [
+            "с",
+            "сек",
+            "секунда",
+            "seconds",
+            "second"
+          ],
+          "min": [
+            "мин",
+            "minutes",
+            "minute",
+            "минут",
+            "минуту",
+            "минутных"
+          ],
+          "h": [
+            "ч",
+            "hour",
+            "hours",
+            "часов",
+            "часа",
+            "час"
+          ],
+          "days": [
+            "дней",
+            "дня",
+            "день",
+            "day"
+          ],
+          "°C": [
+            "°С",
+            "° C",
+            "° С"
+          ],
+          "°F": [
+            "° F"
+          ],
+          "%": [
+            "percent",
+            "процентов",
+            "процента"
+          ],
+          "pp": [
+            "percentage points",
+            "процентных пунктов",
+            "процентного пункта"
+          ],
+          "mg/g": [
+            "мг/г",
+            "mg per gram",
+            "мг на грамм"
+          ],
+          "mg/kg": [
+            "мг/кг",
+            "mg per kilogram",
+            "мг на килограмм"
+          ]
+        },
+        "case_sensitive_terms": [
+          "pH",
+          "p53",
+          "β",
+          "α",
+          "γ",
+          "Δ",
+          "NaCl",
+          "CaCl2",
+          "Co",
+          "CO",
+          "mRNA"
+        ],
+        "abbreviations": [
+          {
+            "ru": [
+              "ХОБЛ"
+            ],
+            "en": [
+              "COPD",
+              "chronic obstructive pulmonary disease"
+            ]
+          },
+          {
+            "ru": [
+              "КТ"
+            ],
+            "en": [
+              "CT",
+              "computed tomography"
+            ]
+          },
+          {
+            "ru": [
+              "ДНК"
+            ],
+            "en": [
+              "DNA",
+              "deoxyribonucleic acid"
+            ]
+          },
+          {
+            "ru": [
+              "РНК"
+            ],
+            "en": [
+              "RNA",
+              "ribonucleic acid"
+            ]
+          },
+          {
+            "ru": [
+              "ПЦР"
+            ],
+            "en": [
+              "PCR",
+              "polymerase chain reaction"
+            ]
+          },
+          {
+            "ru": [
+              "рН"
+            ],
+            "en": [
+              "pH"
+            ]
+          },
+          {
+            "ru": [
+              "UDP-глюкоза",
+              "UDP-глюкозы",
+              "UDP-глюкозе",
+              "UDP-глюкозу",
+              "UDP-глюкозой"
+            ],
+            "en": [
+              "UDP-glucose",
+              "UDP glucose"
+            ]
+          },
+          {
+            "ru": [
+              "RAG-конвейер",
+              "RAG-конвейера",
+              "RAG-конвейере",
+              "RAG-конвейером"
+            ],
+            "en": [
+              "RAG pipeline"
+            ]
+          }
+        ]
+      },
+      "terminology": {
+        "max_hints": 4,
+        "max_context_chars": 280,
+        "min_confidence": 0.95,
+        "mappings": [
+          {
+            "source": "окислительный стресс",
+            "target": "oxidative stress",
+            "confidence": 1.0,
+            "origin": "curated"
+          },
+          {
+            "source": "окислительного стресса",
+            "target": "oxidative stress",
+            "confidence": 1.0,
+            "origin": "curated"
+          },
+          {
+            "source": "доверительный интервал",
+            "target": "confidence interval",
+            "confidence": 1.0,
+            "origin": "curated"
+          },
+          {
+            "source": "общий выход липидов",
+            "target": "total lipid yield",
+            "confidence": 1.0,
+            "origin": "curated"
+          },
+          {
+            "source": "логистическая регрессия",
+            "target": "logistic regression",
+            "confidence": 1.0,
+            "origin": "curated"
+          }
+        ],
+        "exports": [
+          {
+            "path": "config/terminology/comp_ret_010_concepts.csv",
+            "sha256": "ef8db494574875722fc23b412ffeadf151e28c9cef6392a88b5cb87804d401b1",
+            "origins": [
+              "shared_concept",
+              "kg_entity"
+            ]
+          }
+        ]
+      },
+      "retry": {
+        "max_additional_attempts": 1
+      },
+      "statistics": {
+        "seed": 20261217,
+        "draws": 2000
+      }
+    },
+    "artifacts": {
+      "manifest.json": "806b91f7939140dd3576850f3975e059d9ee4fdc2b6380e894a4038ba23d11cc",
+      "translation_complete.json": "de44d639e9459f0872a06ef0d99963f546adf857d2b043d80efddb36ac4622cc",
+      "question_meta.json": "39295dc02f527d6f7597b371d6ca758a9bed1d2c24ca89cd698b1e1825bc9127",
+      "per_question_metrics.csv": "6fb7dcbb580ce4ed345940c1dc6ea24ccb827db0a1d38ec117f9aac6ff711efc",
+      "translations.jsonl": "7e00be9cb34cb09f528eac3d2d18e41457169c27ccff538511b4fbb96d57645d",
+      "memory.json": "02aaeaf6ea2f577ed6ac1f8835b26dc983e105c13ab4d82e754172da5d179086",
+      "embedding_overlap.csv": "bd6d96f9719e393b8263c883b61f47d50103df39015bb6fbf16c8c332664bdc1",
+      "translation_errors.csv": "feb7518ab328aa85dad1bbdc5c07dc3baf368a61a9ccd1512580e3e68c3a8a46"
+    },
+    "questions_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+    "dataset": {
+      "category_counts": {
+        "multi_hop_abstract": 120,
+        "multi_hop_specific": 120,
+        "single_hop_specific": 60
+      },
+      "english_source_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "files_sha256": {
+        "questions_ru.jsonl": "ed19042e6eca2f4c83c8205534acd4b52b531741001be8d083abd90b4f6917a4",
+        "translation_review.csv": "497723ecd8cf973a0994bea6f57fb9deb75dbe8556e85d2b1d2489d015583181"
+      },
+      "independent_holdout": false,
+      "independent_human_review": false,
+      "provenance": "manual_primary_agent_from_english_question_only",
+      "questions": 300,
+      "review": "primary_agent_semantic_self_review",
+      "schema": "corpus200-hop-extension-ru-v1"
+    },
+    "split_sha256": "590cdc4942e6cb2292a25a001ea713a4fdb00e80e927cc0c598407ad3c987df4",
+    "profiles": [
+      {
+        "name": "bm25",
+        "key": "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae",
+        "method": "bm25",
+        "value": null,
+        "profile": {
+          "method": "bm25",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "dense",
+        "key": "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970",
+        "method": "dense",
+        "value": null,
+        "profile": {
+          "method": "dense",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid",
+        "key": "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a",
+        "method": "hybrid",
+        "value": null,
+        "profile": {
+          "method": "hybrid",
+          "top_k": 20,
+          "budget": 8192,
+          "bm25_weight": 1.0,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "graph",
+        "key": "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8",
+        "method": "graph",
+        "value": null,
+        "profile": {
+          "method": "graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 75
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid_graph",
+        "key": "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64",
+        "method": "hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "full_hybrid_graph",
+        "key": "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5",
+        "method": "full_hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "full_hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 32,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "bm25_weight": 2.0,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      }
+    ],
+    "archive_signature": "30664c94f22118e4b7b92bf1c8ca35e930938e2588a6685e418edb6d906e7eae",
+    "controls": {
+      "commit": "5dd5d96a956cda686c31bfd7e79a714e2e8cfbdb",
+      "publication_sha256": "d3114517c26fe973f26274ba2a1edc9c5d6963dfd1e78da2e11679f94cf3f00a",
+      "manifests": {
+        "EXP-16": {
+          "manifest_sha256": "0bf1aeebeef23b0a07a41e401dd3efd24531a714c6fb48860480e55ef606f6b5",
+          "metrics_sha256": "42ce0417a3cbacd03d63f754e27c98c5e907f92fbd6caafb1db848cadf826f0f",
+          "diagnostics_sha256": "bc409b411023e8a9305f38c8c530831afaca4b0e2954057e12efd2d768f80d10",
+          "timings": {
+            "translation_wall_seconds": 665.8289229999937,
+            "retrieval_wall_seconds": 3032.5594775000063,
+            "translation_cpu_seconds": 633.15625,
+            "retrieval_cpu_seconds": 3315.203125,
+            "translator_load_seconds": 34.52270689999568,
+            "warmup": {},
+            "memory_bytes": {
+              "reporting": 5457571840,
+              "retrieval": 5870481408,
+              "translation": 2910318592,
+              "retrieval_setup": 6182391808,
+              "semantic_proxy": 5551861760,
+              "preflight": 205824000,
+              "run": 6182391808
+            },
+            "resources": {
+              "workers": 8,
+              "torch_threads": 1,
+              "blas_threads": 1
+            },
+            "cache_bytes": 3085442968,
+            "english_cache_before_run": {
+              "question_profiles": 1800,
+              "fully_reusable_pairs": 1800,
+              "new_evaluations": 0,
+              "fully_reusable_profiles": 6,
+              "by_profile": {
+                "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae": 300,
+                "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970": 300,
+                "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a": 300,
+                "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8": 300,
+                "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64": 300,
+                "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5": 300
+              }
+            },
+            "estimate": false,
+            "fresh_latency": false,
+            "end_to_end_note": "Сумма задержек этапов, включая сохранённые значения в attributed"
+          }
+        },
+        "EXP-17": {
+          "manifest_sha256": "de9cf2273a37957cc6487ec957a708e40b4e506322c67b848b776ee5681c8515",
+          "metrics_sha256": "051a99c81b70aa46f57e26a7673c4dd21d8d943ef17a3c3a6707ec600dab9072",
+          "diagnostics_sha256": "f8847e2ac5592de0fd9303a6b6440c06f73e4d53f5807137898339f74ab87819",
+          "timings": {
+            "translation_wall_seconds": 1538.0835223999748,
+            "retrieval_wall_seconds": 1860.3765940000012,
+            "translation_cpu_seconds": 1514.203125,
+            "retrieval_cpu_seconds": 2070.765625,
+            "translator_load_seconds": 8.920675699977437,
+            "warmup": {},
+            "memory_bytes": {
+              "run": 7549476864,
+              "retrieval": 7269703680,
+              "reporting": 6739091456,
+              "preflight": 205725696,
+              "semantic_proxy": 6898638848,
+              "translation": 4280451072,
+              "retrieval_setup": 7549476864
+            },
+            "resources": {
+              "workers": 8,
+              "torch_threads": 1,
+              "blas_threads": 1
+            },
+            "cache_bytes": 3982753376,
+            "english_cache_before_run": {
+              "question_profiles": 1800,
+              "fully_reusable_pairs": 1800,
+              "new_evaluations": 0,
+              "fully_reusable_profiles": 6,
+              "by_profile": {
+                "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae": 300,
+                "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970": 300,
+                "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a": 300,
+                "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8": 300,
+                "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64": 300,
+                "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5": 300
+              }
+            },
+            "estimate": false,
+            "fresh_latency": false,
+            "end_to_end_note": "Сумма задержек этапов, включая сохранённые значения в attributed"
+          }
+        }
+      }
+    },
+    "expected": {
+      "questions": 300,
+      "questions_by_split": {
+        "CALIBRATION": 185,
+        "HOLDOUT": 115
+      },
+      "hop_strata_by_split": {
+        "CALIBRATION": {
+          "multi_hop_abstract": 73,
+          "multi_hop_specific": 76,
+          "single_hop_specific": 36
+        },
+        "HOLDOUT": {
+          "multi_hop_abstract": 47,
+          "multi_hop_specific": 44,
+          "single_hop_specific": 24
+        }
+      },
+      "unique_archived_q4_translations": 600,
+      "archived_q4_pass": 539,
+      "archived_q4_rejected": 61,
+      "marian_control_translation_records": 600,
+      "translation_cells": 1800,
+      "archive_only_translation_cells": 900,
+      "generation_phase_cells": 900,
+      "new_initial_generations": 7,
+      "retry_generation_upper_bound": 307,
+      "new_generations_upper_bound": 314,
+      "retrieval_observations": 18000,
+      "retrieval_observations_by_split": {
+        "CALIBRATION": 11100,
+        "HOLDOUT": 6900
+      },
+      "archived_retrieval_observations": 9000,
+      "retrieval_other_cells": 9000,
+      "planned_external_requests": 0
+    },
+    "validator_v1_config_sha256": "b3fc9c5c84cb8162ecbfbb8505a6cdd400d468ace846f70e2d87300a5cdbc021",
+    "transport": {
+      "generation": {
+        "temperature": 0,
+        "seed": 20261203,
+        "max_tokens": 512,
+        "repeat_penalty": 1.05,
+        "top_p": 0.6,
+        "top_k": 20,
+        "n": 1,
+        "cache_prompt": false
+      },
+      "server": {
+        "threads": 8,
+        "threads_batch": 8,
+        "context_size": 2048,
+        "batch_size": 512,
+        "gpu_offload": 0,
+        "parallel": 1
+      },
+      "llama_cpp": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with Clang 22.1.8 for Windows x86_64",
+      "llama_binary_sha256": "8f3d4c007ce18d85ceb1258030510c4270a4a6d4cc6273a29ac348d4a580f9a9",
+      "prompt": "Translate the following segment into English, without additional explanation:\n\n",
+      "prompt_hash": "c40004f59e55dde296bc4a79723aa0682367759d89a8bff0cddd7021b9fc7a49"
+    },
+    "models": {
+      "HY_MT3_1_8B_Q4": {
+        "model_id": "tencent/Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q4_K_M.gguf",
+        "revision": "02969629feae5b30a9c084179517a5de188f8862",
+        "gguf_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "quantization": "Q4_K_M",
+        "weight_bytes": 1348432160,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 1.8B 1118",
+          "general.version": "1118",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "1.8B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}<｜hy_begin▁of▁sentence｜>{{ system_message }}<｜hy_place▁holder▁no▁3｜>{% else %}{% set loop_messages = messages %}<｜hy_begin▁of▁sentence｜>{% endif %}{% for message in loop_messages %}{% if message['role'] == 'user' %}<｜hy_User｜>{{ message['content'] }}{% elif message['role'] == 'assistant' %}<｜hy_Assistant｜>{{ message['content'] }}<｜hy_place▁holder▁no▁2｜>{% endif %}{% endfor %}{% if add_generation_prompt %}<｜hy_Assistant｜>{% else %}<｜hy_place▁holder▁no▁8｜>{% endif %}",
+          "general.quantization_version": 2,
+          "general.file_type": 15
+        }
+      },
+      "HY_MT3_7B_Q4": {
+        "model_id": "tencent/Hy-MT3-7B-GGUF/Hy-MT3-7B-Q4_K_M.gguf",
+        "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+        "gguf_sha256": "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
+        "quantization": "Q4_K_M",
+        "weight_bytes": 5145531232,
+        "metadata": {
+          "gguf_version": 3,
+          "tensors": 354,
+          "general.architecture": "hunyuan-dense",
+          "general.type": "model",
+          "general.sampling.top_k": 20,
+          "general.sampling.top_p": 0.800000011920929,
+          "general.sampling.temp": 0.699999988079071,
+          "general.sampling.penalty_repeat": 1.0499999523162842,
+          "general.name": "Hy MT3 7B",
+          "general.basename": "Hy-MT3",
+          "general.size_label": "7B",
+          "hunyuan-dense.context_length": 262144,
+          "tokenizer.chat_template": "{% set ns = namespace(has_head=true) %}{% set loop_messages = messages %}{% for message in loop_messages %}{% set content = message['content'] %}{% if loop.index0 == 0 %}{% if content == '' %}{% set ns.has_head = false %}{% elif message['role'] == 'system' %}{% set content = '<|startoftext|>' + content + '<|extra_4|>' %}{% endif %}{% endif %}{% if message['role'] == 'user' %}{% if loop.index0 == 1 and ns.has_head %}{% set content = content + '<|extra_0|>' %}{% else %}{% set content = '<|startoftext|>' + content + '<|extra_0|>' %}{% endif %}{% elif message['role'] == 'assistant' %}{% set content = content + '<|eos|>' %}{% endif %}{{ content }}{% endfor %}",
+          "general.quantization_version": 2,
+          "general.file_type": 15
+        }
+      }
+    },
+    "configurations": {
+      "A0": {
+        "model": "HY_MT3_1_8B_Q4",
+        "model_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "validator": "V1",
+        "validator_hash": "b3fc9c5c84cb8162ecbfbb8505a6cdd400d468ace846f70e2d87300a5cdbc021",
+        "terminology": false,
+        "retry": false,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "id": "ac9e457c1ffd7972eddb1bbc10d595821a8ab0659a9a7f727c8a8fda45d91ebc"
+      },
+      "A1": {
+        "model": "HY_MT3_1_8B_Q4",
+        "model_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "validator": "V2",
+        "validator_hash": "2d4e6022e8ca3b2afdcda8cbe622f312cd807c73fc3c1a795bef592a05c60798",
+        "terminology": false,
+        "retry": false,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "id": "1d3594080bed7bc7aeafdb612efc07bc2bcae78489aab635eadf8fddeb2f6791"
+      },
+      "A2": {
+        "model": "HY_MT3_1_8B_Q4",
+        "model_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "validator": "V2",
+        "validator_hash": "2d4e6022e8ca3b2afdcda8cbe622f312cd807c73fc3c1a795bef592a05c60798",
+        "terminology": true,
+        "retry": false,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "terminology_template_sha256": "794893653f66c971bfb8d574ec2b7d2ed9b4cdc1bce7ae4b5f9a7d8da7c7b6ec",
+        "id": "7e95541ae1d62175ca3b44395d74f62af02024cfb69ebdf211536a290388b90a"
+      },
+      "A3": {
+        "model": "HY_MT3_1_8B_Q4",
+        "model_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "validator": "V2",
+        "validator_hash": "2d4e6022e8ca3b2afdcda8cbe622f312cd807c73fc3c1a795bef592a05c60798",
+        "terminology": false,
+        "retry": true,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "terminology_template_sha256": "794893653f66c971bfb8d574ec2b7d2ed9b4cdc1bce7ae4b5f9a7d8da7c7b6ec",
+        "id": "7c51bdb58683e8f961b2c029eb7cd9d1d0c4f0e9f6b2a593111f3388aad81747"
+      },
+      "A4": {
+        "model": "HY_MT3_1_8B_Q4",
+        "model_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+        "validator": "V2",
+        "validator_hash": "2d4e6022e8ca3b2afdcda8cbe622f312cd807c73fc3c1a795bef592a05c60798",
+        "terminology": true,
+        "retry": true,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "terminology_template_sha256": "794893653f66c971bfb8d574ec2b7d2ed9b4cdc1bce7ae4b5f9a7d8da7c7b6ec",
+        "id": "1208f1cc3db1aa2c0318551a68b39cea146a307404345cd4fe44987f78c758c7"
+      },
+      "B0": {
+        "model": "HY_MT3_7B_Q4",
+        "model_sha256": "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
+        "validator": "V2",
+        "validator_hash": "2d4e6022e8ca3b2afdcda8cbe622f312cd807c73fc3c1a795bef592a05c60798",
+        "terminology": false,
+        "retry": false,
+        "transport": "87b7fc522bad0369051dcab6072aa4d2d128c1810ed839f2a2f352d17b898b21",
+        "id": "7aa7187517d444cbd4d56ed3e0a177d1f6ed787fcad1f55734371316ce13ed12"
+      },
+      "EN_ORIGINAL": {
+        "archived": "EN_ORIGINAL",
+        "validator": null,
+        "id": "241b503f51d640ee0b4bc7be9535691798d3f56e4d4705925c84fdb544e195e5"
+      },
+      "MARIAN_BEAMS_2": {
+        "archived": "MARIAN_BEAMS_2",
+        "validator": null,
+        "id": "2a4a5d04703c5f6b59be1149f97b399677967c578c5b06356f3308f133c86d7f"
+      },
+      "MARIAN_BEAMS_4": {
+        "archived": "MARIAN_BEAMS_4",
+        "validator": null,
+        "id": "a5fb50bee26c979c3a4481677f964743afb8a1bbb89e8288434c2d32407a46c7"
+      },
+      "HY_MT3_7B_Q4_V1": {
+        "archived": "HY_MT3_7B_Q4",
+        "validator": "V1",
+        "id": "7cc595827a2a17ce5f046fa69e13d04648973605692a1f7769a8928fb2b4dfcd"
+      }
+    },
+    "resources": {
+      "retrieval_workers": 4,
+      "max_rss_gib": 24,
+      "min_free_gib": 4
+    },
+    "code": {
+      "comp_ret_010.py": "cb48e8a2f07d9e0d66c3a35b42b0a718fed30f24104be33bcb323d748e351f8f",
+      "comp_ret_010_protocol.py": "79caf9d98f59e17d103edaff5663511ee95b04809d1c5882ae9cc6a6ea9542ed",
+      "comp_ret_010_report.py": "a5352d40345e3fa9d15021bc5fa79ca31ce693cdb50ce7d6c5ba0009d5b7974d",
+      "comp_ret_010_retrieval.py": "fe6283d3a4129ed2e2d29fd6fa804f1f55580295cc698e83916a6299a2d57cd2",
+      "comp_ret_010_translation.py": "b04ddf23e5306f7f428952d18cb1b5fbcb65a4908cd8585c0ec9b6433cbaf1d7",
+      "comp_ret_010_validator.py": "de7aa263e299ebd7ea5dabbe67c13c4ca21b2a51ab4ae1bd504a4db60d307fb9"
+    },
+    "independent_external_holdout": false,
+    "validation_similarity": "not_configured",
+    "evaluation_similarity": "en_reference_e5_cosine",
+    "source_manifest_sha256": "e55d9e6b3ad36c94d0495fc42530b66ac347493008d8ca4970a9b31a8fa4a8d3"
+  },
+  "sha256": "817dea782192dce9c5ab5ec204b793fbb1bc784c7406eb37f2fd2d4577f35bc5"
+}

@@ -1,0 +1,58 @@
+{
+  "payload": {
+    "source_manifest_sha256": "e55d9e6b3ad36c94d0495fc42530b66ac347493008d8ca4970a9b31a8fa4a8d3",
+    "source_complete_sha256": "f9193d34bb22df20490a0b00f73692bc8fce60e0c20b009da255b0bee877508a",
+    "source_report_manifest_sha256": "c87332ffde9018f21408f80300f88e1f8c6a96f07113a9de63d15f3c53336df5",
+    "expected": {
+      "questions": 300,
+      "questions_by_split": {
+        "CALIBRATION": 185,
+        "HOLDOUT": 115
+      },
+      "hop_strata_by_split": {
+        "CALIBRATION": {
+          "multi_hop_abstract": 73,
+          "multi_hop_specific": 76,
+          "single_hop_specific": 36
+        },
+        "HOLDOUT": {
+          "multi_hop_abstract": 47,
+          "multi_hop_specific": 44,
+          "single_hop_specific": 24
+        }
+      },
+      "unique_archived_q4_translations": 600,
+      "archived_q4_pass": 539,
+      "archived_q4_rejected": 61,
+      "marian_control_translation_records": 600,
+      "translation_cells": 1800,
+      "archive_only_translation_cells": 900,
+      "generation_phase_cells": 900,
+      "new_initial_generations": 7,
+      "retry_generation_upper_bound": 307,
+      "new_generations_upper_bound": 314,
+      "retrieval_observations": 18000,
+      "retrieval_observations_by_split": {
+        "CALIBRATION": 11100,
+        "HOLDOUT": 6900
+      },
+      "archived_retrieval_observations": 9000,
+      "retrieval_other_cells": 9000,
+      "planned_external_requests": 0
+    },
+    "actual": {
+      "retrieval_observations": 18000,
+      "retrieval_by_origin": {
+        "published": 9000,
+        "skipped": 1962,
+        "evaluated": 258,
+        "same_question_exact_text": 282,
+        "published_exact_text": 6498
+      },
+      "unique_new_generations": 35,
+      "translation_records": 3000,
+      "independently_reviewed_candidates": 0
+    }
+  },
+  "sha256": "2da0d1f7b74bff94675cfabfa2b817a4728856126ed8c6c19bbb5cc28c826ed7"
+}
