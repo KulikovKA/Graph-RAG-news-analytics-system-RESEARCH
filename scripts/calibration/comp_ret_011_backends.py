@@ -191,12 +191,15 @@ def verified_offload(log, requested, device):
         if any(int(gpu) for gpu, _ in observed) or re.search(r"(?im)using device Vulkan\d+", log):
             raise Unsupported("A0: обнаружен GPU offload")
         return dict(offloaded_layers=0, layer_slots=int(observed[-1][1]) if observed else None)
-    if not observed or not re.search(rf"(?im)\b{re.escape(device)}\b.*(?:model buffer|Radeon.*780M)", log):
+    buffer_sizes = re.findall(rf"(?im)\b{re.escape(device)}\s+model buffer size\s*=\s*(\d+(?:\.\d+)?)\s+MiB",
+                              log)
+    if not observed or not any(float(size) > 0 for size in buffer_sizes):
         raise Unsupported(f"{device}: llama.cpp не подтвердил GPU и фактическую выгрузку слоёв")
     used, total = map(int, observed[-1])
     if not 0 < used <= total or used != min(requested, total):
         raise Unsupported(f"{device}: запрошено {requested}, выгружено {used}/{total}")
     return dict(offloaded_layers=used, layer_slots=total, device=device,
+                gpu_model_buffer_mib=sum(map(float, buffer_sizes)),
                 execution="mixed" if used < total else "gpu_layers")
 
 
@@ -236,13 +239,20 @@ def translation_session(args, mode, hardware, model, server, log_path):
     layers = model["blocks"]
     requested = {"A0": 0, "A1": max(1, layers // 2), "A2": layers + 1}[mode]
     settings = dict(server, gpu_offload=requested, device=device)
+    if device:
+        # В llama.cpp строки о размещении тензоров проходят на уровне trace.
+        settings["log_verbosity"] = 4
     log_path.parent.mkdir(parents=True, exist_ok=True)
     ready = False
     try:
         with local.serve(Path(hardware["llama_path"]), model, settings, args, log_path) as (client, stats, guard):
             ready = True
-            evidence = verified_offload(log_path.read_text(encoding="utf-8", errors="replace"), requested, device)
-            evidence.update(requested_layers=requested, gguf_blocks=layers, log=str(log_path))
+            try:
+                evidence = verified_offload(log_path.read_text(encoding="utf-8", errors="replace"), requested, device)
+            except Unsupported as exc:
+                raise Unsupported(f"{exc}. Лог: {log_path}") from exc
+            evidence.update(requested_layers=requested, gguf_blocks=layers, log=str(log_path),
+                            log_verbosity=settings.get("log_verbosity"))
             yield LlamaTranslation(client, evidence, log_path), stats, guard
     except RuntimeError as exc:
         if ready or mode == "A0":

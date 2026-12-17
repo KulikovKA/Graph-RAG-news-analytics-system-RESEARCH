@@ -171,6 +171,8 @@ def serve(binary, model, settings, args, log_path):
         command.extend(("--device", "none"))
     elif settings.get("device"):
         command.extend(("--device", settings["device"]))
+    if "log_verbosity" in settings:
+        command.extend(("--log-verbosity", str(settings["log_verbosity"])))
 
     stop = Event()
     failures = []

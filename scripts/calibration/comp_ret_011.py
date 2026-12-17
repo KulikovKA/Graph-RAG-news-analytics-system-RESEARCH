@@ -33,6 +33,7 @@ from run_comp_ret_002 import block_external_network
 SCHEMA = "comp-ret-011-hardware-v1"
 OUTPUT = p.ROOT / "artifacts/comparison/COMP-RET-011-HARDWARE"
 STAGES = ("A", "B", "C", "D")
+LEGACY_CODE_SHA256 = "d42297c077f95637844b0620e9dd81238a6d74ca4877429b9b0c81f2c4638edc"
 HOST_QUERY = """
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -240,6 +241,62 @@ def benchmark_entry(arguments):
     return False
 
 
+def recover_a0(folder, previous, identity, pairs, pilot):
+    if p.digest(previous["code"]) != LEGACY_CODE_SHA256:
+        raise ValueError("Неподдерживаемая версия прежнего прогона COMP-RET-011")
+    changed = sorted(key for key in previous.keys() | identity.keys()
+                     if key != "code" and previous.get(key) != identity.get(key))
+    if changed:
+        raise ValueError("Для переноса A0 должны совпадать входы и окружение. Отличия: " + ", ".join(changed))
+
+    signature = p.digest(previous)
+    path = folder / "EXP-21A.json"
+    stored = sealed(path)
+    if stored["signature"] != signature or stored["stage"] != "A":
+        raise ValueError("Отчёт EXP-21A принадлежит другому прогону")
+    result = stored["result"]
+    if result["details"]["backends"]["A0"]["status"] != "COMPLETE":
+        raise ValueError("Для восстановления требуется завершённый CPU baseline A0")
+    measured = [row for row in result["measurements"] if row["mode"] == "A0"]
+    by_key = {(row["cohort"], row["phase"], row["sample"]): row for row in measured}
+    store = p.Checkpoints(folder / "checkpoints", signature)
+    recovered = {}
+    for cohort, inputs in (("pilot", pilot), ("full", pairs)):
+        keys = [("cold", "first"), *(("warm", row["question_id"]) for row in inputs)]
+        recovered[cohort] = []
+        for phase, sample in keys:
+            row = by_key.get((cohort, phase, sample))
+            checkpoint = store.get("measurements", ("A", cohort, "A0", phase, sample))
+            if (row is None or checkpoint != {k: v for k, v in row.items()
+                                              if k not in ("equal_cpu_text", "equal_cpu_raw")}
+                    or row["stage"] != "A"):
+                raise ValueError(f"Контрольная точка A0 не соответствует отчёту: {cohort}/{phase}/{sample}")
+            recovered[cohort].append(checkpoint)
+    if sum(map(len, recovered.values())) != len(by_key) or len(by_key) != len(measured):
+        raise ValueError("Матрица A0 содержит лишние или повторяющиеся наблюдения")
+    return recovered, dict(directory=str(folder), manifest_sha256=signature, report_sha256=p.file_hash(path))
+
+
+def resume_output(args, identity, pairs, pilot):
+    manifest_path = args.output / "manifest.json"
+    if not args.resume or not manifest_path.is_file():
+        return identity, {}
+    previous = sealed(manifest_path)
+    if previous == identity:
+        return identity, {}
+    if (previous.get("schema") != SCHEMA or "recovered_a0" in previous
+            or any((args.output / f"EXP-21{stage}.json").exists() for stage in STAGES[1:])):
+        raise ValueError("Несовместимый манифест resume. Укажите новый --output")
+    recovered, source = recover_a0(args.output, previous, identity, pairs, pilot)
+    cache_relative = args.cache_dir.relative_to(args.output)
+    target = args.output / "recovery-v2"
+    if target.resolve() != target:
+        raise ValueError("Каталог recovery-v2 должен находиться внутри исходного прогона")
+    args.output = target
+    args.cache_dir = target / cache_relative
+    return dict(identity, recovered_a0=source), recovered
+
+
 def export_models(args, identity, profiles, meta):
     assets = args.output / "onnx"
     encoder = hw.E5Embedding(identity["embedding"]["model"], directory=assets / "embedding",
@@ -291,6 +348,7 @@ def main(argv=None):
     torch.set_num_interop_threads(1)
     args.output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(OUTPUT.parent / ".comp-ret-011.lock"), timeout=0):
+        identity, recovered = resume_output(args, identity, pairs, pilot)
         manifest_path = args.output / "manifest.json"
         if args.export_onnx:
             if manifest_path.exists():
@@ -300,13 +358,18 @@ def main(argv=None):
                 export_models(args, identity, profiles, meta)
                 resources.guard()
             return 0
-        if args.resume and not manifest_path.is_file():
+        if args.resume and not recovered and not manifest_path.is_file():
             raise ValueError("Resume требует существующий manifest.json")
+        if recovered:
+            args.output.mkdir(exist_ok=True)
+            print(f"Восстановлены {len(recovered['pilot']) - 1} pilot и {len(recovered['full']) - 1} full "
+                  f"измерений A0. Вывод: {args.output}", flush=True)
         if not manifest_path.exists() and any(path.name not in ("onnx", "exports.json") for path in args.output.iterdir()):
             raise ValueError("Для нового эксперимента нужен пустой каталог")
         identity = write_once(manifest_path, identity)
         save_json(args.output / "provenance.json", dict(inputs=identity["inputs"], hardware=hardware,
-                                                       manifest_sha256=p.digest(identity)))
+                                                       manifest_sha256=p.digest(identity),
+                                                       recovered_a0=identity.get("recovered_a0")))
         results = {}
         for stage in STAGES:
             path = args.output / f"EXP-21{stage}.json"
@@ -326,7 +389,8 @@ def main(argv=None):
                        prerequisite_stages=sorted(results) if stage == "D" else []))
             print(f"ПРЕДУПРЕЖДЕНИЕ: EXP-21{stage} ЗАПУСКАЕТ РЕАЛЬНОЕ ИЗМЕРЕНИЕ.", flush=True)
             with Resources(args, ort[hw.CPU].inventory.get("dxgi", ())) as resources, ExitStack() as stack:
-                study = Study(args, identity, pairs, profiles, meta, pilot, archive, hardware, ort, resources)
+                study = Study(args, identity, pairs, profiles, meta, pilot, archive, hardware, ort, resources,
+                              recovered_translation=recovered)
                 results[stage] = study.d(stack, results) if stage == "D" else getattr(study, stage.lower())(stack)
                 resources.guard()
                 results[stage]["details"]["gpu_telemetry"] = dict(resources.gpu.stage_peak,

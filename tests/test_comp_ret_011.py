@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import subprocess
 import sys
@@ -51,15 +52,53 @@ def test_device_availability_and_vulkan_layers(monkeypatch, tmp_path):
     bad = hw.availability(tmp_path, tmp_path, tmp_path, 0, {}, False)
     with pytest.raises(hw.Unsupported, match="DXGI"):
         bad[ort.DML].check()
-    log = "using device Vulkan0 (AMD Radeon 780M Graphics)\nload_tensors: offloaded 16/33 layers to GPU"
+    log = ("using device Vulkan0 (AMD Radeon 780M Graphics)\n"
+           "load_tensors: offloaded 16/33 layers to GPU\n"
+           "load_tensors:      Vulkan0 model buffer size = 123.45 MiB")
     assert hw.gpu_devices("Available devices:\n  Vulkan0: AMD Radeon 780M Graphics") == ["Vulkan0"]
-    assert hw.verified_offload(log, 16, "Vulkan0")["execution"] == "mixed"
+    evidence = hw.verified_offload(log, 16, "Vulkan0")
+    assert evidence["execution"] == "mixed"
+    assert evidence["gpu_model_buffer_mib"] == 123.45
     with pytest.raises(hw.Unsupported):
         hw.verified_offload(log, 33, "Vulkan0")
     with pytest.raises(hw.Unsupported):
         hw.verified_offload("Vulkan0 AMD Radeon 780M", 16, "Vulkan0")
     with pytest.raises(hw.Unsupported):
+        hw.verified_offload(log.replace("123.45", "0.00"), 16, "Vulkan0")
+    with pytest.raises(hw.Unsupported):
         hw.verified_offload(log, 0, None)
+
+
+@pytest.mark.parametrize(("mode", "layers"), [("A0", 0), ("A1", 16), ("A2", 33)])
+def test_translation_session_requests_offload_trace(mode, layers, tmp_path, monkeypatch):
+    seen = []
+
+    @contextmanager
+    def serve(binary, model, settings, args, path):
+        seen.append(settings)
+        if layers:
+            path.write_text(f"load_tensors: offloaded {layers}/33 layers to GPU\n"
+                            "load_tensors: Vulkan0 model buffer size = 123 MiB", encoding="utf-8")
+        else:
+            path.write_text("model loaded", encoding="utf-8")
+        yield object(), {}, lambda: None
+
+    monkeypatch.setattr(hw.local, "serve", serve)
+    hardware = {"llama_path": "llama-server", "llama_devices": "  Vulkan0: AMD Radeon 780M Graphics"}
+    with hw.translation_session(None, mode, hardware, {"blocks": 32}, {}, tmp_path / "session.log") as (mt, *_):
+        assert mt.evidence["offloaded_layers"] == layers
+    assert seen[0].get("log_verbosity") == (4 if layers else None)
+
+
+def test_batch16_from_271_frozen_chunks():
+    chunks = [dict(id=f"chunk-{index}") for index in range(271)]
+    batches = study.batch16_chunks(chunks, 30)
+    assert batches == study.batch16_chunks(list(reversed(chunks)), 30)
+    assert len(batches) == 30
+    assert all(len({row["id"] for row in rows}) == 16 for rows in batches.values())
+    assert {row["id"] for rows in batches.values() for row in rows} == {row["id"] for row in chunks}
+    with pytest.raises(ValueError, match="16"):
+        study.batch16_chunks(chunks[:15], 30)
 
 
 def test_translation_uses_first_reply_and_frozen_parameters():
@@ -186,6 +225,48 @@ def test_checkpoints_resume_and_cache_by_backend(tmp_path):
     other = runner.p.Checkpoints(tmp_path / "checkpoints", "wrong")
     with pytest.raises(ValueError, match="checkpoint"):
         other.get("measurements", ("B", "batch1", "B0", "warm", "sample-1"))
+
+
+def test_recover_a0_reuses_checkpoints_and_keeps_original_run(tmp_path, monkeypatch):
+    pairs = [dict(question_id="q1", question_ru="Первый?"), dict(question_id="q2", question_ru="Второй?")]
+    pilot = pairs[:1]
+    original = tmp_path / "legacy"
+    original.mkdir()
+    old = dict(schema=runner.SCHEMA, code={"runner": "old"}, inputs={"index": "frozen"})
+    new = dict(old, code={"runner": "new"})
+    monkeypatch.setattr(runner, "LEGACY_CODE_SHA256", runner.p.digest(old["code"]))
+    runner.write_once(original / "manifest.json", old)
+    signature = runner.p.digest(old)
+    store = runner.p.Checkpoints(original / "checkpoints", signature)
+    rows = []
+    for cohort, inputs in (("pilot", pilot), ("full", pairs)):
+        keys = [("cold", "first"), *(("warm", pair["question_id"]) for pair in inputs)]
+        for phase, sample in keys:
+            row = dict(stage="A", mode="A0", phase=phase, cohort=cohort, sample=sample, latency_seconds=2.0)
+            store.put("measurements", ("A", cohort, "A0", phase, sample), row)
+            rows.append(dict(row, equal_cpu_text=True))
+    result = study.result(rows, [], {"A0": {"status": "COMPLETE"}})
+    report_file = original / "EXP-21A.json"
+    runner.write_once(report_file, dict(signature=signature, stage="A", result=result))
+    saved_report = report_file.read_bytes()
+    args = SimpleNamespace(output=original, cache_dir=original / "cache", resume=True)
+    with pytest.raises(ValueError, match="inputs"):
+        runner.resume_output(args, dict(new, inputs={"index": "changed"}), pairs, pilot)
+    identity, recovered = runner.resume_output(args, new, pairs, pilot)
+    assert args.output == original / "recovery-v2"
+    assert args.cache_dir == args.output / "cache"
+    assert identity["recovered_a0"]["manifest_sha256"] == signature
+    experiment = study.Study(args, identity, pairs, [], {}, pilot, None, {}, {}, None, recovered)
+    monkeypatch.setattr(experiment, "translation", Mock(side_effect=AssertionError))
+    for cohort, inputs in (("pilot", pilot), ("full", pairs)):
+        assert experiment.translate_phase("A0", cohort, inputs) == recovered[cohort]
+        assert experiment.translate_phase("A0", cohort, inputs) == recovered[cohort]
+    assert report_file.read_bytes() == saved_report
+    assert experiment.store.get("measurements", ("A", "full", "A0", "warm", "q2"))["latency_seconds"] == 2.0
+    experiment.translation.assert_not_called()
+    runner.write_once(original / "EXP-21B.json", {"stage": "B"})
+    with pytest.raises(ValueError, match="Несовместимый манифест"):
+        runner.resume_output(SimpleNamespace(output=original, resume=True), new, pairs, pilot)
 
 
 def test_reports_compute_paired_speedup_and_plots(tmp_path):
@@ -318,8 +399,6 @@ def test_sequential_four_stage_mock_pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(factory, "embedding", embedding)
     monkeypatch.setattr(factory, "vector", vector)
     monkeypatch.setattr(study, "faster", lambda rows, cohort, mode, base: mode == "H2" and base == "H0")
-    from contextlib import ExitStack
-
     with ExitStack() as stack:
         results = {stage: getattr(factory, stage.lower())(stack) for stage in "ABC"}
         results["D"] = factory.d(stack, results)

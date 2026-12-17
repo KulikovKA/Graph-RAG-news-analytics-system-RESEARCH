@@ -136,12 +136,22 @@ def fastest_mode(stage, cohort, base):
     return min(valid, key=lambda mode: mode_p50(stage["measurements"], cohort, mode)) if valid else base
 
 
+def batch16_chunks(chunks, count):
+    ordered = sorted(chunks, key=lambda row: p.digest([reporting.SEED, row["id"]]))
+    if len(ordered) < 16 or len({chunk["id"] for chunk in ordered}) != len(ordered):
+        raise ValueError("B16 требует минимум 16 уникальных ID из FROZEN-индекса")
+    # Берём следующий блок из той же перестановки, переходя к началу на границе индекса.
+    return {f"chunks-{i:02}": [ordered[(16 * i + j) % len(ordered)] for j in range(16)] for i in range(count)}
+
+
 class Study:
-    def __init__(self, args, identity, pairs, profiles, meta, pilot, archive, hardware, ort, resources):
+    def __init__(self, args, identity, pairs, profiles, meta, pilot, archive, hardware, ort, resources,
+                 recovered_translation=None):
         self.args, self.identity, self.pairs, self.profiles, self.meta = args, identity, pairs, profiles, meta
         self.pilot, self.archive, self.hardware, self.ort, self.resources = pilot, archive, hardware, ort, resources
         self.store = p.Checkpoints(args.output / "checkpoints", p.digest(identity))
         self.output = args.output
+        self.recovered_translation = recovered_translation or {}
 
     def retrieval(self, stack, threads=None):
         import torch
@@ -273,6 +283,10 @@ class Study:
         complete = self.completed("A", cohort, mode, questions)
         if complete:
             return complete
+        if mode == "A0" and cohort in self.recovered_translation:
+            for row in self.recovered_translation[cohort]:
+                self.store.put("measurements", ("A", cohort, mode, row["phase"], row["sample"]), row)
+            return self.completed("A", cohort, mode, questions)
         with ExitStack() as stack:
             client, stats, guard = self.translation(stack, mode, cohort)
 
@@ -330,20 +344,17 @@ class Study:
                         for qid, text in tqdm(texts[mode].items(), desc=f"{mode} C2 quality")}
 
             quality = self.pairs_of_quality(f"A/{best}", compare("A0"), compare(best))
-        return result(rows, quality, status, selected_gpu=best,
+        return result(rows, quality, status, selected_gpu=best, cpu_source=self.identity.get("recovered_a0"),
                       pilot_admission={mode: admission(values) for mode, values in pilot_data.items()})
 
 
 
     def b(self, stack):
         retrieval = self.retrieval(stack)
-        chunks = sorted(retrieval.runtime.baseline.chunks, key=lambda row: p.digest([reporting.SEED, row["id"]]))
-        if len(chunks) < 16 * len(self.pilot):
-            raise ValueError("Недостаточно закреплённых чанков для B16")
+        batches = batch16_chunks(retrieval.runtime.baseline.chunks, len(self.pilot))
         query = {qid: [self.archive[0][qid]["text"] or row["question_en"]] for row in self.pilot
                  if (qid := row["question_id"])}
-        passages = {f"chunks-{i:02}": [row["text"] for row in chunks[i * 16:(i + 1) * 16]]
-                    for i in range(len(self.pilot))}
+        passages = {sample: [row["text"] for row in rows] for sample, rows in batches.items()}
         rows, quality, status, refs = [], [], {}, {}
         baseline_quality = None
         matrix, ids, top, floor = self.dense_parameters(retrieval)
@@ -401,7 +412,8 @@ class Study:
                 status[mode] = dict(status="BLOCKED", reason="Требуется PASS для B1 ONNX CPU parity")
             except hw.Unsupported as exc:
                 status[mode] = dict(status="UNSUPPORTED", reason=str(exc))
-        return result(rows, quality, status)
+        return result(rows, quality, status,
+                      batch16_chunk_ids={sample: [row["id"] for row in rows] for sample, rows in batches.items()})
 
     def dense_parameters(self, retrieval):
         baseline = retrieval.runtime.provenance["selected"]["dense"]
