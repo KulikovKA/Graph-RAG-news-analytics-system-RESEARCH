@@ -1,0 +1,67 @@
+{
+  "schema": "comp-ret-010-v1",
+  "validator": {
+    "version": "V2.0.0",
+    "max_chars": 2000,
+    "units": {
+      "mg": ["мг", "milligram", "milligrams"],
+      "μg": ["µg", "ug", "мкг", "microgram", "micrograms"],
+      "g": ["г", "gram", "grams", "грамм", "грамма", "граммов"],
+      "kg": ["кг", "kilogram", "kilograms"],
+      "μmol": ["µmol", "мкмоль"],
+      "mmol": ["ммоль"],
+      "mol": ["моль", "молей"],
+      "kPa": ["кПа"], "MPa": ["МПа"], "Pa": ["Па"],
+      "mmHg": ["мм рт. ст.", "mm Hg"],
+      "bpm": ["beats per minute", "уд/мин"],
+      "Gy": ["Гр"], "Sv": ["Зв"],
+      "mL": ["ml", "мл"],
+      "L": ["l", "л", "liter", "liters"],
+      "mm": ["мм"], "cm": ["см"], "m": ["м"],
+      "km": ["км"], "nm": ["нм"],
+      "mM": ["ммоль/л"], "μM": ["µM", "мкмоль/л"],
+      "s": ["с", "сек", "секунда", "seconds", "second"],
+      "min": ["мин", "minutes", "minute", "минут", "минуту", "минутных"],
+      "h": ["ч", "hour", "hours", "часов", "часа", "час"],
+      "days": ["дней", "дня", "день", "day"],
+      "°C": ["°С", "° C", "° С"],
+      "°F": ["° F"],
+      "%": ["percent", "процентов", "процента"],
+      "pp": ["percentage points", "процентных пунктов", "процентного пункта"],
+      "mg/g": ["мг/г", "mg per gram", "мг на грамм"],
+      "mg/kg": ["мг/кг", "mg per kilogram", "мг на килограмм"]
+    },
+    "case_sensitive_terms": ["pH", "p53", "β", "α", "γ", "Δ", "NaCl", "CaCl2", "Co", "CO", "mRNA"],
+    "abbreviations": [
+      {"ru": ["ХОБЛ"], "en": ["COPD", "chronic obstructive pulmonary disease"]},
+      {"ru": ["КТ"], "en": ["CT", "computed tomography"]},
+      {"ru": ["ДНК"], "en": ["DNA", "deoxyribonucleic acid"]},
+      {"ru": ["РНК"], "en": ["RNA", "ribonucleic acid"]},
+      {"ru": ["ПЦР"], "en": ["PCR", "polymerase chain reaction"]},
+      {"ru": ["рН"], "en": ["pH"]},
+      {"ru": ["UDP-глюкоза", "UDP-глюкозы", "UDP-глюкозе", "UDP-глюкозу", "UDP-глюкозой"], "en": ["UDP-glucose", "UDP glucose"]},
+      {"ru": ["RAG-конвейер", "RAG-конвейера", "RAG-конвейере", "RAG-конвейером"], "en": ["RAG pipeline"]}
+    ]
+  },
+  "terminology": {
+    "max_hints": 4,
+    "max_context_chars": 280,
+    "min_confidence": 0.95,
+    "mappings": [
+      {"source": "окислительный стресс", "target": "oxidative stress", "confidence": 1.0, "origin": "curated"},
+      {"source": "окислительного стресса", "target": "oxidative stress", "confidence": 1.0, "origin": "curated"},
+      {"source": "доверительный интервал", "target": "confidence interval", "confidence": 1.0, "origin": "curated"},
+      {"source": "общий выход липидов", "target": "total lipid yield", "confidence": 1.0, "origin": "curated"},
+      {"source": "логистическая регрессия", "target": "logistic regression", "confidence": 1.0, "origin": "curated"}
+    ],
+    "exports": [
+      {
+        "path": "config/terminology/comp_ret_010_concepts.csv",
+        "sha256": "ef8db494574875722fc23b412ffeadf151e28c9cef6392a88b5cb87804d401b1",
+        "origins": ["shared_concept", "kg_entity"]
+      }
+    ]
+  },
+  "retry": {"max_additional_attempts": 1},
+  "statistics": {"seed": 20261217, "draws": 2000}
+}
