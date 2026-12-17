@@ -41,7 +41,7 @@ WARMUP = "Какова температура воды?"
 SPECIAL = re.compile(r"<[|｜][^<>\n]+[|｜]>|</?think>|\[/?INST\]|</?s>")
 
 
-def gguf_metadata(path):
+def gguf_metadata(path, *, include_blocks=False):
     with path.open("rb") as stream:
         def read(size):
             data = stream.read(size)
@@ -79,6 +79,7 @@ def gguf_metadata(path):
         for _ in range(count):
             key, kind = string(True), unpack("I")
             keep = key.startswith("general.") or key == "tokenizer.chat_template" or key.endswith(".context_length")
+            keep = keep or (include_blocks and key.endswith(".block_count"))
             if kind == 9:
                 member, length = unpack("I"), unpack("Q")
                 if length > 10_000_000:
@@ -168,6 +169,8 @@ def serve(binary, model, settings, args, log_path):
         command.extend((flag, str(settings[name])))
     if not settings["gpu_offload"]:
         command.extend(("--device", "none"))
+    elif settings.get("device"):
+        command.extend(("--device", settings["device"]))
 
     stop = Event()
     failures = []
