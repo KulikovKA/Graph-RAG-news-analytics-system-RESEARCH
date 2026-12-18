@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "source_code_commit": "75b440f8fec24717d1de944e730272636c57fcc8",
+  "source_manifest_sha256": "3ce2f86e60c0aafb11d6c18d48a0628903d5e459f63ebd75c915ca0cc00719c5",
+  "checks": {
+    "source_file_hashes": "PASS",
+    "sealed_source_stage_and_manifest": "PASS",
+    "frozen_input_and_profile_identity": "PASS",
+    "split_component_isolation": "PASS",
+    "quality_matrix_and_archived_cells": "PASS",
+    "latency_matrix_and_signed_checkpoints": "PASS",
+    "new_translation_and_context_equality": "PASS",
+    "Vulkan_and_CPU_ONNX_evidence": "PASS",
+    "recomputed_summary_statistics_and_pareto": "PASS",
+    "inference_at_publication": "NOT RUN"
+  },
+  "counts": {
+    "quality": 1800,
+    "latency": 180,
+    "reused_latency": 30,
+    "new_latency": 150,
+    "ready": 180,
+    "new_translation_equal": 150,
+    "new_context_equal": 150,
+    "quality_summary": 90,
+    "latency_summary": 660,
+    "paired_quality": 1125,
+    "paired_latency": 900,
+    "pareto": 6
+  }
+}

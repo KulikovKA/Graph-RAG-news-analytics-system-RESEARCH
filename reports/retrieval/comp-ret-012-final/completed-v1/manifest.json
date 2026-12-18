@@ -1,0 +1,197 @@
+{
+  "payload": {
+    "schema": "comp-ret-012-v1",
+    "source_manifest": "2109128093544e1d3b31bb057dd1d964171e2ac5ca5709833f3fc2408bd07b2d",
+    "source_stage": "d187c02e3aaa0fb919d0c5e02088a1b4081c696914eaebca062b4969edd855ed",
+    "config": "1b8a2d71c841e3f9f1172f80570d62277ddc4c2b7c7bab8353b1c8e29b827d85",
+    "onnx_sha256": "9ac2d9182ab0ec58268c298f41b624068a58e3202183e6aec32049c6d58e132a",
+    "inputs": {
+      "registry": "ebcc60d4271b4c666ca6c57bdb22a189684224fc67d1d74eb78c1b3bd5035c2f",
+      "split": "590cdc4942e6cb2292a25a001ea713a4fdb00e80e927cc0c598407ad3c987df4",
+      "questions": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "corpus": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+      "index": "431dd23092b9cf3c111fec1d64d6b1b111b7d124f6298586a026916b73ff75fb",
+      "graph": "bab188f499df7b7234d846f8d848f94e4504e75d1a1de254779ae7993c8f1e8e",
+      "archive": "30664c94f22118e4b7b92bf1c8ca35e930938e2588a6685e418edb6d906e7eae",
+      "publication_c": "de9bc13f346b330b7be74cb7487b0ac42b394ae7aec114f4e5780d6c7b19f8ec"
+    },
+    "profiles": [
+      {
+        "name": "bm25",
+        "key": "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae",
+        "method": "bm25",
+        "value": null,
+        "profile": {
+          "method": "bm25",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "dense",
+        "key": "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970",
+        "method": "dense",
+        "value": null,
+        "profile": {
+          "method": "dense",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid",
+        "key": "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a",
+        "method": "hybrid",
+        "value": null,
+        "profile": {
+          "method": "hybrid",
+          "top_k": 20,
+          "budget": 8192,
+          "bm25_weight": 1.0,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "graph",
+        "key": "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8",
+        "method": "graph",
+        "value": null,
+        "profile": {
+          "method": "graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 75
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid_graph",
+        "key": "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64",
+        "method": "hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "full_hybrid_graph",
+        "key": "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5",
+        "method": "full_hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "full_hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 32,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "bm25_weight": 2.0,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      }
+    ],
+    "pilot": [
+      "x-c200-s149",
+      "x-c200-ms-catboost-stack-pr",
+      "x-c200-s10",
+      "x-c200-ms-linked-retrieval-budget",
+      "x-c200-s78",
+      "x-c200-s73",
+      "x-c200-ma-time-window-equivalence",
+      "x-c200-ma-shorter-report-assumption",
+      "x-c200-ms-linked-f1-gap",
+      "x-c200-ma-codes-labels",
+      "x-c200-s50",
+      "x-c200-ms-linked-crosscountry-explainer",
+      "x-c200-ms-quantum-family-attention",
+      "x-c200-ms-selection-categories",
+      "x-c200-ms-linked-lasso-retention",
+      "x-c200-s101",
+      "x-c200-ma-linked-coded-event-to-language-output",
+      "x-c200-s47",
+      "x-c200-ms-lang-fractures",
+      "x-c200-ms-terminology",
+      "x-c200-ma-linked-event-kdelta-recall-paired",
+      "x-c200-ms-llama-larger-comparator",
+      "x-c200-s126",
+      "x-c200-s180",
+      "x-c200-s17",
+      "x-c200-ma-lasso-representation",
+      "x-c200-ma-straw-prediction-versus-measured",
+      "x-c200-ma-mace-auroc-vs-benefit",
+      "x-c200-ma-linked-context-ehr-cda",
+      "x-c200-ma-quantum-shift-validity"
+    ],
+    "hardware": {
+      "cpu": [
+        {
+          "Name": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics     ",
+          "NumberOfCores": 8,
+          "NumberOfLogicalProcessors": 16
+        }
+      ],
+      "gpu": [
+        {
+          "Name": "Honor Virtual Display Device",
+          "DriverVersion": "1.0.23.2",
+          "AdapterRAM": null
+        },
+        {
+          "Name": "AMD Radeon 780M Graphics",
+          "DriverVersion": "31.0.22042.4001",
+          "AdapterRAM": 536870912
+        }
+      ],
+      "python": "3.11.9",
+      "os": "Windows-10-10.0.26300-SP0",
+      "packages": {
+        "torch": "2.11.0",
+        "transformers": "5.1.0",
+        "tokenizers": "0.22.2",
+        "numpy": "2.4.1",
+        "onnx": "1.20.1",
+        "onnxruntime": "1.31.0",
+        "threadpoolctl": "3.7.0"
+      },
+      "llama_sha256": "8f3d4c007ce18d85ceb1258030510c4270a4a6d4cc6273a29ac348d4a580f9a9"
+    },
+    "threads": 8,
+    "max_rss_gib": 24,
+    "min_free_gib": 4,
+    "code": {
+      "comp_ret_012.py": "d1b399fee14eeb12a94b25104e48e7fd4080c49f31b7f50303c1b030e4e55b31",
+      "comp_ret_012_report.py": "7fd980d1fb5360d9d2d38ac5fcbe14fdd798b57be519e22876e6ee47d5c71fe7"
+    }
+  },
+  "sha256": "3ce2f86e60c0aafb11d6c18d48a0628903d5e459f63ebd75c915ca0cc00719c5"
+}

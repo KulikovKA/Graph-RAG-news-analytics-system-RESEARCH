@@ -31,6 +31,7 @@ uv.lock                       полные закреплённые зависи
 
 - [COMP-RET-012 / EXP-22](docs/architecture/COMP_RET_012.md) — спецификация, runner, проверки и пользовательский запуск с resume.
 - [Запись эксперимента EXP-22](config/comp_ret_012.json) — источник H4, статус и закреплённый бюджет измерений.
+- [Завершённый COMP-RET-012](reports/retrieval/comp-ret-012-final/completed-v1/README.md) — проверенные измерения, статистика, графики и рекомендация MAIN.
 
 ## Запуск
 
