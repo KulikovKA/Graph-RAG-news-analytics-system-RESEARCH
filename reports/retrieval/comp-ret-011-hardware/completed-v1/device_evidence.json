@@ -1,0 +1,219 @@
+{
+  "llama": {
+    "ORIGINAL_RUN/logs/llama/pilot-A0-8bd36761246440b6902287c9b14cec08.log": {
+      "source_sha256": "a167c05a29e2ec8c22bfadc8cc25b10411f0f9fc0d764ed7b59016e076b43c0c",
+      "mode": "A0",
+      "cohort": "pilot",
+      "offloaded_layers": 0,
+      "layer_slots": null,
+      "excerpts": [
+        "0.01.732.743 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/pilot-A1-632edd329e9a43aa99b12262527a2684.log": {
+      "source_sha256": "939eac8589e74c08c07d79615a91497485f03fd36224df20283c59e90123386d",
+      "mode": "A1",
+      "cohort": "pilot",
+      "offloaded_layers": 16,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 703.36,
+      "execution": "mixed",
+      "excerpts": [
+        "0.00.836.539 I load_tensors: offloaded 16/33 layers to GPU",
+        "0.00.836.546 I load_tensors:      Vulkan0 model buffer size =   703.36 MiB",
+        "0.01.560.652 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/pilot-A2-eb077ee0929c403193c92c5ade8615f8.log": {
+      "source_sha256": "f64cae0cbe8167474cc86fda1b644ca8f9cc03d2993ac8759946752cb0e1175e",
+      "mode": "A2",
+      "cohort": "pilot",
+      "offloaded_layers": 33,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 1281.11,
+      "execution": "gpu_layers",
+      "excerpts": [
+        "0.00.792.923 I load_tensors: offloaded 33/33 layers to GPU",
+        "0.00.792.930 I load_tensors:      Vulkan0 model buffer size =  1281.11 MiB",
+        "0.01.517.886 I srv  server_run_i: model loaded"
+      ]
+    },
+    "ORIGINAL_RUN/logs/llama/full-A0-b2f701432db54b98b6986c2e1f731062.log": {
+      "source_sha256": "bf0f83e96d2c5de53467cf4791054b6fbeee00993685e1ed4ebd9b599c150ee2",
+      "mode": "A0",
+      "cohort": "full",
+      "offloaded_layers": 0,
+      "layer_slots": null,
+      "excerpts": [
+        "0.01.583.149 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/full-A2-f2910888a4f04fc580a984b696a443ca.log": {
+      "source_sha256": "ffaa111f3370d871c4290ed310904720dddb07bd46c56cf97a59fcb651dc0121",
+      "mode": "A2",
+      "cohort": "full",
+      "offloaded_layers": 33,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 1281.11,
+      "execution": "gpu_layers",
+      "excerpts": [
+        "0.00.772.552 I load_tensors: offloaded 33/33 layers to GPU",
+        "0.00.772.557 I load_tensors:      Vulkan0 model buffer size =  1281.11 MiB",
+        "0.01.430.780 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/D-H0-A0-d4fa475c9d554fbfb7ecb137cbacabb6.log": {
+      "source_sha256": "6686a39df5215ebfd0486e2d959592107ecde682943e0024a4cc109b94cbeff7",
+      "mode": "H0",
+      "cohort": "pilot",
+      "offloaded_layers": 0,
+      "layer_slots": null,
+      "excerpts": [
+        "0.02.341.346 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/D-H1-A2-71210673f3c34368bfbb3e76a52fb0c1.log": {
+      "source_sha256": "57d9faec45b8e5057605ef289d8414ff81b7b38e2b152832ecb34f2c39ae28c8",
+      "mode": "H1",
+      "cohort": "pilot",
+      "offloaded_layers": 33,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 1281.11,
+      "execution": "gpu_layers",
+      "excerpts": [
+        "0.01.318.966 I load_tensors: offloaded 33/33 layers to GPU",
+        "0.01.318.975 I load_tensors:      Vulkan0 model buffer size =  1281.11 MiB",
+        "0.02.230.704 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/D-H2-A2-8ec5494735d94928ac033aabd2c45637.log": {
+      "source_sha256": "0c03ac77c6f64c50e3456eed3b7d9cda4193a6e3365df25f24a44aa6d64decaa",
+      "mode": "H2",
+      "cohort": "pilot",
+      "offloaded_layers": 33,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 1281.11,
+      "execution": "gpu_layers",
+      "excerpts": [
+        "0.00.873.244 I load_tensors: offloaded 33/33 layers to GPU",
+        "0.00.873.252 I load_tensors:      Vulkan0 model buffer size =  1281.11 MiB",
+        "0.01.694.242 I srv  server_run_i: model loaded"
+      ]
+    },
+    "RUN/logs/llama/D-H4-A2-bf0d74ae68274a259fa0dee1369cd418.log": {
+      "source_sha256": "08b900e570e15c2c7ba3422f73f02658be02bd0214f39687504261dd2d6ae3c7",
+      "mode": "H4",
+      "cohort": "pilot",
+      "offloaded_layers": 33,
+      "layer_slots": 33,
+      "device": "Vulkan0",
+      "gpu_model_buffer_mib": 1281.11,
+      "execution": "gpu_layers",
+      "excerpts": [
+        "0.00.761.538 I load_tensors: offloaded 33/33 layers to GPU",
+        "0.00.761.547 I load_tensors:      Vulkan0 model buffer size =  1281.11 MiB",
+        "0.01.531.370 I srv  server_run_i: model loaded"
+      ]
+    }
+  },
+  "onnx_runtime": {
+    "RUN/logs/ort/B-B2/e5-dynamic/c6b8aee7308c4edfbbe10836f40aa569/assignment_2026-12-18_04-58-49.json": {
+      "source_sha256": "2bb5c067adc0aa79bfbe184da5c9019abcda707e026e6e8415d55b8941ebe63d",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 408,
+        "CPUExecutionProvider": 84
+      },
+      "execution": "mixed",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/B-quality-B2/e5-dynamic/d8036b82550b4f3daf3ded7c0c914187/assignment_2026-12-18_04-59-45.json": {
+      "source_sha256": "e74e06b787e0ded04d4a32dd5fadbce204b39c09e21ad635b1629eb4d8dad5f4",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 408,
+        "CPUExecutionProvider": 84
+      },
+      "execution": "mixed",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/C-quality-C1/dense/73a147d015d640fdac85df28d651649c/assignment_2026-12-18_05-21-09.json": {
+      "source_sha256": "5845f00335db6e045db1c078145766a93a7149c53a5943b23f6d499306263ee9",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/C-quality-C1/entity-context/31889d0f8096486aa575b47703df0ecf/assignment_2026-12-18_05-21-31.json": {
+      "source_sha256": "b6e07103f6ae212da0ab6e65aef80df6db7530136aedf9bbda5c61be85cda08a",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/C-quality-C1/entity-name/aa64d784ba784335aa98dad82b199fef/assignment_2026-12-18_05-21-31.json": {
+      "source_sha256": "9fcd4714d1ff25d12b32cf77ba85a0affb1b19c5a6af12053649d6dccae5fe06",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/C1/dense/02fca906a7734964894a9bc8671e2c28/assignment_2026-12-18_05-20-44.json": {
+      "source_sha256": "f0cfb89a4c435240113c5128112655e615b1868fee86dd3180a852454d8701a6",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/D-H2-embedding/e5-dynamic/10024737437d482ca8c52cc32d22b7cd/assignment_2026-12-18_05-49-10.json": {
+      "source_sha256": "87e663cd25653af38807eba6ffe9ff91ee5052c3982bd5fbabe4060df5ff37d4",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 408,
+        "CPUExecutionProvider": 84
+      },
+      "execution": "mixed",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/D-H2-vector/dense/382e06552f044c5e8b77ca7f95ce04a8/assignment_2026-12-18_05-49-17.json": {
+      "source_sha256": "767922cfe4165d64fe56403aec00b1f88a9a5804114c1d9f3b71ddd82bcd1984",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/D-H2-vector/entity-context/1254d36131e84744a74a5b9296710c85/assignment_2026-12-18_05-49-15.json": {
+      "source_sha256": "4adb36bd1008d2519a08e06af21941c853b460ea7b553aa6d0568ca72bb995b4",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    },
+    "RUN/logs/ort/D-H2-vector/entity-name/d2ec7c70249a408787574cf784643367/assignment_2026-12-18_05-49-14.json": {
+      "source_sha256": "b9fc3535f0b20aa57edb91a2933f5de3c1fdb3b31164a5245ba0f068fc8c6dd1",
+      "provider": "DmlExecutionProvider",
+      "nodes": {
+        "DmlExecutionProvider": 1
+      },
+      "execution": "device",
+      "npu_assignment": null
+    }
+  }
+}

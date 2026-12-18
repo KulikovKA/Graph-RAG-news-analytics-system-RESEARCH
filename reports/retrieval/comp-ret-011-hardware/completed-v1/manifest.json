@@ -1,0 +1,452 @@
+{
+  "payload": {
+    "schema": "comp-ret-011-hardware-v1",
+    "translation": {
+      "path": "$USER_HOME\\models\\Hy-MT3-1.8B\\Hy-MT3-1.8B-Q4_K_M.gguf",
+      "blocks": 32,
+      "model_id": "tencent/Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q4_K_M.gguf",
+      "revision": "02969629feae5b30a9c084179517a5de188f8862",
+      "gguf_sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+      "quantization": "Q4_K_M",
+      "metadata": {
+        "gguf_version": 3,
+        "tensors": 354,
+        "general.architecture": "hunyuan-dense",
+        "general.type": "model",
+        "general.sampling.top_k": 20,
+        "general.sampling.top_p": 0.800000011920929,
+        "general.sampling.temp": 0.699999988079071,
+        "general.sampling.penalty_repeat": 1.0499999523162842,
+        "general.name": "Hy MT3 1.8B 1118",
+        "general.version": "1118",
+        "general.basename": "Hy-MT3",
+        "general.size_label": "1.8B",
+        "hunyuan-dense.block_count": 32,
+        "hunyuan-dense.context_length": 262144,
+        "tokenizer.chat_template": "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}<｜hy_begin▁of▁sentence｜>{{ system_message }}<｜hy_place▁holder▁no▁3｜>{% else %}{% set loop_messages = messages %}<｜hy_begin▁of▁sentence｜>{% endif %}{% for message in loop_messages %}{% if message['role'] == 'user' %}<｜hy_User｜>{{ message['content'] }}{% elif message['role'] == 'assistant' %}<｜hy_Assistant｜>{{ message['content'] }}<｜hy_place▁holder▁no▁2｜>{% endif %}{% endfor %}{% if add_generation_prompt %}<｜hy_Assistant｜>{% else %}<｜hy_place▁holder▁no▁8｜>{% endif %}",
+        "general.quantization_version": 2,
+        "general.file_type": 15
+      }
+    },
+    "server": {
+      "threads": 8,
+      "threads_batch": 8,
+      "context_size": 2048,
+      "batch_size": 512,
+      "gpu_offload": 0,
+      "parallel": 1
+    },
+    "embedding": {
+      "model": {
+        "files": [
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\config.json",
+            "sha256": "5dfb0363cd0243be179c03bcaafd1542d0fbb95e8cbcf575fff3e229342adc2f"
+          },
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\model.safetensors",
+            "sha256": "45bfa60070649aae2244fbc9d508537779b93b6f353c17b0f95ceccb1c5116c1"
+          },
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\special_tokens_map.json",
+            "sha256": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3"
+          },
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\tokenizer.json",
+            "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+          },
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\tokenizer_config.json",
+            "sha256": "ae83fa6ca0333117ff12606020af925d648667ef70d92ff7f27d781ba0ca4544"
+          },
+          {
+            "path": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\vocab.txt",
+            "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+          }
+        ],
+        "root": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2",
+        "tokenizer": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\tokenizer.json"
+      },
+      "revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52",
+      "tokenizer": "$WORKSPACE\\embedding-models\\intfloat__e5-small-v2\\tokenizer.json",
+      "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+    },
+    "dataset": {
+      "category_counts": {
+        "multi_hop_abstract": 120,
+        "multi_hop_specific": 120,
+        "single_hop_specific": 60
+      },
+      "english_source_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "files_sha256": {
+        "questions_ru.jsonl": "ed19042e6eca2f4c83c8205534acd4b52b531741001be8d083abd90b4f6917a4",
+        "translation_review.csv": "497723ecd8cf973a0994bea6f57fb9deb75dbe8556e85d2b1d2489d015583181"
+      },
+      "independent_holdout": false,
+      "independent_human_review": false,
+      "provenance": "manual_primary_agent_from_english_question_only",
+      "questions": 300,
+      "review": "primary_agent_semantic_self_review",
+      "schema": "corpus200-hop-extension-ru-v1"
+    },
+    "frozen_versions": {
+      "retrieval": "5f5b6e0cdd0e07ee5fcd88fb50ed67141f9f1183daabf45430d62f9b3b41caf9",
+      "evaluator": "26f2ea70a3ee91f2376a5d821da0193e575f8fbbca58d931dbb18f9430b152ab",
+      "packages": {
+        "filelock": "4.2.4",
+        "gliner2": "2.1.0",
+        "matplotlib": "3.10.8",
+        "mlflow-skinny": "3.5.1",
+        "neo4j": "6.1.0",
+        "numpy": "2.4.1",
+        "psutil": "7.2.2",
+        "ragas": "0.4.4",
+        "rapidfuzz": "3.14.6",
+        "tokenizers": "0.22.2",
+        "torch": "2.11.0",
+        "tqdm": "4.70.1",
+        "transformers": "5.1.0"
+      }
+    },
+    "frozen_provenance": {
+      "calibration_commit": "84b3c155c4be5738d8d01cc7860a0f0504c8cb85",
+      "corpus_sha256": "affe558770ec112d1f740e7fdddbe2e855f46d682703a9cbe9d7827ac3c80ec0",
+      "corpus_source_sha256": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+      "graph_sha256": "60277b56647401dbf840dfaa47212e55beddc8a0ab7fb884a6c14e42aad3c65d",
+      "index_sha256": "c70928c12f9adef4b8e86c5a06de2b5a530b7c73c893dc67727571b6a9909c31",
+      "questions_sha256": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "frozen_sha256": "d0db2e8c7220728bc4b97458003643493aa2384a545061da62dc37acb3ea4861",
+      "source_manifest_sha256": "bc325681be13b00504376b49f343e1e3595000def342fe8c95d47c42475630cc",
+      "source_checkpoints_sha256": "7d77235181133834ce97f33a80a2878802a42252b8b00e92175b087f43f1ef24",
+      "source_003_manifest_sha256": "a9d487e42e8a139c9486546814c4da61232860c0019e86e5262bba11bb517e93",
+      "source_003_metrics_sha256": "5be158b0de838a4e10098ebf6afd6b0f7ad29ccd28a733ca5d53f5f7f4a2bdf1"
+    },
+    "profiles": [
+      {
+        "name": "bm25",
+        "key": "65faed9dbeb4a80c3b250322a7d967d8b182ff505792857041d8a52fbbf7ccae",
+        "method": "bm25",
+        "value": null,
+        "profile": {
+          "method": "bm25",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "dense",
+        "key": "82fd350176cbf32053e64e41a6d0d6eb7f03ce7f0f2cb4ca8728a5f969f6d970",
+        "method": "dense",
+        "value": null,
+        "profile": {
+          "method": "dense",
+          "top_k": 20,
+          "budget": 8192
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid",
+        "key": "d6440ecc706be852cbb749b87a1ef2011a2e92119fae39a77e43ebf5932efb0a",
+        "method": "hybrid",
+        "value": null,
+        "profile": {
+          "method": "hybrid",
+          "top_k": 20,
+          "budget": 8192,
+          "bm25_weight": 1.0,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "graph",
+        "key": "4c22cb74062135d4d0c8a27646ad228cef0f8a4c817b5983882a1f8cd6a384d8",
+        "method": "graph",
+        "value": null,
+        "profile": {
+          "method": "graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 75
+        },
+        "control": false
+      },
+      {
+        "name": "hybrid_graph",
+        "key": "33a98ef9917e3aa5a611e10e41c0264029cb730fc9be5610c8ac3e94b3aefa64",
+        "method": "hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 10,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      },
+      {
+        "name": "full_hybrid_graph",
+        "key": "d7029e436cfaab6dbfed71f8a686a4105b5b1486147006154d0c0440d280e8a5",
+        "method": "full_hybrid_graph",
+        "value": null,
+        "profile": {
+          "method": "full_hybrid_graph",
+          "top_k": 20,
+          "budget": 8192,
+          "cosine": 0.8,
+          "initial_entities": 32,
+          "bfs_depth": 5,
+          "neighbors": 50,
+          "edges": 1000,
+          "candidates": 200,
+          "paths": 50,
+          "bm25_weight": 2.0,
+          "graph_weight": 0.25,
+          "rrf_k": 30,
+          "dense_weight": 1.0
+        },
+        "control": false
+      }
+    ],
+    "seed": 20261217,
+    "draws": 2000,
+    "pilot": [
+      "x-c200-s149",
+      "x-c200-ms-catboost-stack-pr",
+      "x-c200-s10",
+      "x-c200-ms-linked-retrieval-budget",
+      "x-c200-s78",
+      "x-c200-s73",
+      "x-c200-ma-time-window-equivalence",
+      "x-c200-ma-shorter-report-assumption",
+      "x-c200-ms-linked-f1-gap",
+      "x-c200-ma-codes-labels",
+      "x-c200-s50",
+      "x-c200-ms-linked-crosscountry-explainer",
+      "x-c200-ms-quantum-family-attention",
+      "x-c200-ms-selection-categories",
+      "x-c200-ms-linked-lasso-retention",
+      "x-c200-s101",
+      "x-c200-ma-linked-coded-event-to-language-output",
+      "x-c200-s47",
+      "x-c200-ms-lang-fractures",
+      "x-c200-ms-terminology",
+      "x-c200-ma-linked-event-kdelta-recall-paired",
+      "x-c200-ms-llama-larger-comparator",
+      "x-c200-s126",
+      "x-c200-s180",
+      "x-c200-s17",
+      "x-c200-ma-lasso-representation",
+      "x-c200-ma-straw-prediction-versus-measured",
+      "x-c200-ma-mace-auroc-vs-benefit",
+      "x-c200-ma-linked-context-ehr-cda",
+      "x-c200-ma-quantum-shift-validity"
+    ],
+    "inputs": {
+      "registry": "ebcc60d4271b4c666ca6c57bdb22a189684224fc67d1d74eb78c1b3bd5035c2f",
+      "split": "590cdc4942e6cb2292a25a001ea713a4fdb00e80e927cc0c598407ad3c987df4",
+      "questions": "a53716856b7560818501a0b913ea204e6aed6068651c8bd7f7335246cbe3f6d0",
+      "archive": "30664c94f22118e4b7b92bf1c8ca35e930938e2588a6685e418edb6d906e7eae",
+      "publication_c": "de9bc13f346b330b7be74cb7487b0ac42b394ae7aec114f4e5780d6c7b19f8ec",
+      "corpus": "4b0ab73f3b4762e7f21b593d5f71faff99aaf29a28c72b7a1706c0bf9dd492a7",
+      "index": "431dd23092b9cf3c111fec1d64d6b1b111b7d124f6298586a026916b73ff75fb",
+      "graph": "bab188f499df7b7234d846f8d848f94e4504e75d1a1de254779ae7993c8f1e8e"
+    },
+    "threads": 8,
+    "max_rss_gib": 24.0,
+    "min_free_gib": 4,
+    "allow_mixed": true,
+    "dml_device_id": 0,
+    "npu_artifacts": {},
+    "npu_options": {
+      "target": "X1",
+      "xlnx_enable_py3_round": "0"
+    },
+    "npu_option_hashes": {},
+    "prompt": "Translate the following segment into English, without additional explanation:\n\n",
+    "generation": {
+      "temperature": 0,
+      "seed": 20261203,
+      "max_tokens": 512,
+      "repeat_penalty": 1.05,
+      "top_p": 0.6,
+      "top_k": 20,
+      "n": 1,
+      "cache_prompt": false
+    },
+    "independent_external_holdout": false,
+    "hardware": {
+      "cpu": [
+        {
+          "Name": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics     ",
+          "NumberOfCores": 8,
+          "NumberOfLogicalProcessors": 16
+        }
+      ],
+      "gpu": [
+        {
+          "Name": "Honor Virtual Display Device",
+          "DriverVersion": "1.0.23.2",
+          "AdapterRAM": null
+        },
+        {
+          "Name": "AMD Radeon 780M Graphics",
+          "DriverVersion": "31.0.22042.4001",
+          "AdapterRAM": 536870912
+        }
+      ],
+      "npu": [
+        {
+          "DeviceName": "NPU Compute Accelerator Device",
+          "DriverVersion": "32.0.20101.3760",
+          "DeviceID": "VEN_1022&DEV_1502&SUBSYS_20531EE7&REV_00"
+        }
+      ],
+      "llama_path": "$USER_HOME\\AppData\\Local\\Microsoft\\WinGet\\Packages\\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\\llama-server.exe",
+      "llama_version": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with Clang 22.1.8 for Windows x86_64",
+      "llama_devices": "Available devices:\n  Vulkan0: AMD Radeon 780M Graphics (16286 MiB)",
+      "llama_sha256": "8f3d4c007ce18d85ceb1258030510c4270a4a6d4cc6273a29ac348d4a580f9a9",
+      "python": "3.11.9",
+      "os": "Windows-10-10.0.26300-SP0",
+      "packages": {
+        "torch": "2.11.0",
+        "transformers": "5.1.0",
+        "tokenizers": "0.22.2",
+        "numpy": "2.4.1",
+        "onnx": "1.20.1",
+        "onnxruntime": "1.31.0",
+        "threadpoolctl": "3.7.0"
+      },
+      "cpu_logical": 16,
+      "cpu_physical": 8,
+      "shared_system_ram_bytes": 33618251776,
+      "ort": {
+        "CPUExecutionProvider": {
+          "version": "1.31.0",
+          "providers": [
+            "AzureExecutionProvider",
+            "CPUExecutionProvider"
+          ],
+          "dxgi": [
+            {
+              "index": 0,
+              "name": "AMD Radeon 780M Graphics",
+              "vendor": 4098,
+              "device": 6400,
+              "dedicated_bytes": 440487936,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x0000e15d"
+            },
+            {
+              "index": 1,
+              "name": "AMD Radeon 780M Graphics",
+              "vendor": 4098,
+              "device": 6400,
+              "dedicated_bytes": 440487936,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x000171bc"
+            },
+            {
+              "index": 2,
+              "name": "Microsoft Basic Render Driver",
+              "vendor": 5140,
+              "device": 140,
+              "dedicated_bytes": 0,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x0000f229"
+            }
+          ],
+          "python": "3.11.9",
+          "executable": "$RESEARCH\\artifacts\\.venv-corpus200-ragas\\Scripts\\python.exe"
+        },
+        "DmlExecutionProvider": {
+          "version": "1.24.4",
+          "providers": [
+            "DmlExecutionProvider",
+            "CPUExecutionProvider"
+          ],
+          "dxgi": [
+            {
+              "index": 0,
+              "name": "AMD Radeon 780M Graphics",
+              "vendor": 4098,
+              "device": 6400,
+              "dedicated_bytes": 440487936,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x0000e15d"
+            },
+            {
+              "index": 1,
+              "name": "AMD Radeon 780M Graphics",
+              "vendor": 4098,
+              "device": 6400,
+              "dedicated_bytes": 440487936,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x000171bc"
+            },
+            {
+              "index": 2,
+              "name": "Microsoft Basic Render Driver",
+              "vendor": 5140,
+              "device": 140,
+              "dedicated_bytes": 0,
+              "shared_limit_bytes": 16809125888,
+              "luid": "0x00000000_0x0000f229"
+            }
+          ],
+          "python": "3.11.9",
+          "matching_device_ids": [
+            0,
+            1
+          ],
+          "selected_device_id": 0,
+          "executable": "$RESEARCH\\artifacts\\.venv-comp-ret-011-dml\\Scripts\\python.exe"
+        },
+        "VitisAIExecutionProvider": {
+          "providers": [],
+          "reason": "[WinError 2] Не удается найти указанный файл",
+          "executable": "$RESEARCH\\artifacts\\.venv-comp-ret-011-npu\\Scripts\\python.exe"
+        }
+      },
+      "device_utilization": "NOT AVAILABLE",
+      "device_memory_usage": "NOT AVAILABLE"
+    },
+    "code": {
+      "comp_ret_011.py": "1fbf65bad8d5ccf10838558a7d5a59f15e8131d735f148b23dc629cbceb47461",
+      "comp_ret_011_backends.py": "09cfc9e801e7ff45cb3addb9b5184223f8c652cd6f500041d5a7415e9970130b",
+      "comp_ret_011_ort.py": "ae2041d13035e40042634db8415b80d36a95585b74b794e7a664d6f879aa9c75",
+      "comp_ret_011_report.py": "b0a7a46a68ac4dffe60ef81d2ff27984662663f29a8d93398a83f4ba356fa1ac",
+      "comp_ret_011_retrieval.py": "505c5ce02f23e406aa071937b776387e25940eac81c10e81120d155af9b7f195",
+      "comp_ret_011_study.py": "8595d057c98a6998bf72699f70a7e125e4948bd66f98d6117f94e0d0e05c2c96",
+      "comp_ret_011_telemetry.py": "7946cdf7013ff73fdfaf96b2f234da352cba0e778b0b7bf115cc7a7ef2953273",
+      "hymt3_local.py": "69c5ee2a4bb468b3790fc22fefedc3e18a5d6e6c2eaf30ad3c784454ebd4e5f5",
+      "comp_ret_010c.py": "2ac0b4e92e3622a1a443d72af685bc4ecd45b472021b03118c5c8a53f90888a1"
+    },
+    "recovered_a0": {
+      "directory": "$ORIGINAL_RUN",
+      "manifest_sha256": "71e6d9b5bc6f5bc36260d27d5927b968b07a15c713d86f6b974a9b9ee018ae01",
+      "report_sha256": "16883a5dabb4362bd49e381576b6259013bda7787eb50ee157b6b7e1d1b24fac"
+    },
+    "source_manifest_sha256": "2109128093544e1d3b31bb057dd1d964171e2ac5ca5709833f3fc2408bd07b2d",
+    "source_code_commit": "3e5f54a3efc8e7eca4373466475c93ca9619a495"
+  },
+  "sha256": "d7deeecddbfca0696185c7377b199bbf651971d98562ab8d450c7d22c31108f3"
+}
